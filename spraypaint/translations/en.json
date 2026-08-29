@@ -1,0 +1,59 @@
+{
+  "settings": {
+    "enable_daemon": {
+      "label": "Enable watch daemon",
+      "description": "Run akspraypaint watch in the background so the wallpaper auto-recolors on every theme change."
+    },
+    "last_wallpaper": {
+      "label": "Wallpaper",
+      "description": "Source image that the watch daemon and one-shot recolor use."
+    },
+    "cache_dir": {
+      "label": "Cache directory",
+      "description": "Where recolored wallpapers and the daemon PID file are stored. Cleared by the Clear Cache button."
+    },
+    "show_label": {
+      "label": "Show label",
+      "description": "Show the running/stopped label next to the bar widget glyph."
+    },
+    "installed": {
+      "label": "AKSprayPaint is installed",
+      "description": "The akspraypaint CLI was found on PATH."
+    },
+    "not_installed": {
+      "label": "AKSprayPaint not found",
+      "description": "Install akspraypaint via Homebrew: brew install akspraypaint."
+    },
+    "recheck": {
+      "label": "Recheck",
+      "description": "Re-run the install check."
+    },
+    "daemon_running": {
+      "label": "Watch daemon is running",
+      "description": "Theme changes will recolor the wallpaper automatically."
+    },
+    "daemon_stopped": {
+      "label": "Watch daemon is stopped",
+      "description": "Toggle Enable watch daemon or click Set to recolor once."
+    },
+    "browse": {
+      "label": "Browse",
+      "description": "Pick an image file."
+    },
+    "set": {
+      "label": "Set",
+      "description": "Recolor the selected wallpaper once (no daemon required)."
+    },
+    "clear_cache": {
+      "label": "Clear cache",
+      "description": "Delete the akspraypaint cache directory (also stops the watch daemon via its PID file)."
+    },
+    "running_label": "running",
+    "stopped_label": "stopped"
+  },
+  "errors": {
+    "install_missing": "AKSprayPaint not found on PATH. Install with: brew install akspraypaint",
+    "wallpaper_missing": "Pick a wallpaper first.",
+    "cache_missing": "Cache directory does not exist."
+  }
+}
