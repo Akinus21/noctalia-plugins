@@ -19,7 +19,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        run: |
+          head_ref="${{ github.ref }}"
+          if [ "$head_ref" = "refs/heads/main" ]; then
+            git clone --depth 1 http://10.200.200.4:3000/akinus/noctalia-plugins.git .
+          else
+            git clone http://10.200.200.4:3000/akinus/noctalia-plugins.git .
+            git fetch origin "$head_ref"
+            git checkout "$head_ref"
+          fi
 
       - name: Validate plugin manifests
         run: python3 .github/workflows/scripts/validate-plugins.py
