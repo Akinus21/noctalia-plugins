@@ -122,9 +122,12 @@ end
 local function start_daemon_with(wallpaper_path)
   busy = true
   render()
-  noctalia.runAsync({
-    "akspraypaint", "watch", "--wallpaper", wallpaper_path,
-  }, function(result)
+  local argv = { "akspraypaint", "watch" }
+  if wallpaper_path ~= nil and wallpaper_path ~= "" then
+    table.insert(argv, "--wallpaper")
+    table.insert(argv, wallpaper_path)
+  end
+  noctalia.runAsync(argv, function(result)
     busy = false
     if result ~= nil and result.exitCode ~= 0 then
       noctalia.notifyError(
@@ -342,12 +345,15 @@ end
 
 function onToggleDaemon(value)
   -- onChange delivers toggle values as strings ("true"/"false").
-  -- The daemon wallpaper comes from the canonical setting, not the
-  -- panel-local override. If the user hasn't picked one yet, the daemon
-  -- will be started without --wallpaper (acceptable: akspraypaint falls
-  -- back to the current Noctalia wallpaper).
+  -- Uses the panel's own wallpaper input (the text box the user can see
+  -- and edit right here) rather than the canonical Settings-page value —
+  -- so toggling watch on runs against whatever path is actually showing
+  -- in the box. Falls back to the canonical setting only if the box is
+  -- empty, and omits --wallpaper entirely (letting akspraypaint use the
+  -- current Noctalia wallpaper) if both are empty.
   if value == "true" then
-    start_daemon_with(canonical)
+    local target = wallpaper ~= "" and wallpaper or canonical
+    start_daemon_with(target)
   else
     stop_daemon()
   end
