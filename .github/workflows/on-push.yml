@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   update-catalog:
-    runs-on: rust-ci
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
@@ -30,7 +30,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: "3.12"
+          python-version: "3.11"
 
       - name: Rebuild catalog
         run: python3 .github/workflows/scripts/update-catalog.py
