@@ -31,8 +31,25 @@ local function expand_wallpaper()
   return raw
 end
 
+local function akspraypaint_path()
+  if noctalia.commandExists("akspraypaint") then
+    return "akspraypaint"
+  end
+  local brew_paths = {
+    "/opt/homebrew/bin",
+    "/usr/local/bin",
+    "/home/linuxbrew/.linuxbrew/bin",
+  }
+  for _, path in ipairs(brew_paths) do
+    if noctalia.commandExists(path .. "/akspraypaint") then
+      return path .. "/akspraypaint"
+    end
+  end
+  return nil
+end
+
 local function command_exists()
-  return noctalia.commandExists("akspraypaint")
+  return akspraypaint_path() ~= nil
 end
 
 local function set_state(running)
@@ -75,14 +92,17 @@ local function probe_alive(pid)
 end
 
 local function start_daemon(wallpaper)
+  local bin = akspraypaint_path()
+  if bin == nil then
+    noctalia.log("spraypaint: akspraypaint not found")
+    return
+  end
   local argv = {
-    "akspraypaint",
+    bin,
     "watch",
     "--wallpaper",
     wallpaper,
   }
-  -- Detached: runAsync without a callback returns whether the process
-  -- accepted the launch. The daemon writes its own PID file; we just observe.
   noctalia.runAsync(argv)
   noctalia.log("spraypaint: started watch daemon for " .. wallpaper)
 end
