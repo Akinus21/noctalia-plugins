@@ -11,8 +11,8 @@
 [[plugin]]
 id = "akinus/spraypaint"
 name = "Spray Paint"
-version = "1.0.0"
-updated_at = 1788045242
+version = "1.0.1"
+updated_at = 1788070263
 added_at = 1788045242
 author = "akinus"
 license = "MIT"
