@@ -12,12 +12,10 @@
 local STATE_KEY = "daemon_running"
 local POLL_MS = 5000
 
+local PID_PATH = noctalia.expandPath("~/.cache/akspraypaint/watch.pid")
+
 local function pidfile_path()
-  local cache = noctalia.getConfig("cache_dir")
-  if cache == nil or cache == "" then
-    cache = "~/.cache/akspraypaint"
-  end
-  return noctalia.expandPath(cache) .. "/watch.pid"
+  return PID_PATH
 end
 
 local function expand_wallpaper()
@@ -108,13 +106,12 @@ local function start_daemon(wallpaper)
 end
 
 local function stop_daemon()
-  local pidfile = pidfile_path()
-  local pid = read_pidfile(pidfile)
+  local pid = read_pidfile(pidfile_path())
   if pid ~= nil then
     noctalia.runAsync({ "kill", tostring(pid) })
     noctalia.log("spraypaint: stopped watch daemon (pid " .. pid .. ")")
   end
-  noctalia.runAsync({ "sh", "-c", "rm -f " .. pidfile })
+  noctalia.runAsync({ "sh", "-c", "rm -f " .. PID_PATH })
 end
 
 -- Top-level: cache the initial enable state, schedule the poll loop, and

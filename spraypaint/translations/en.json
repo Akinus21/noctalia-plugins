@@ -8,10 +8,6 @@
       "label": "Wallpaper",
       "description": "Source image that the watch daemon and one-shot recolor use."
     },
-    "cache_dir": {
-      "label": "Cache directory",
-      "description": "Where recolored wallpapers and the daemon PID file are stored. Cleared by the Clear Cache button."
-    },
     "show_label": {
       "label": "Show label",
       "description": "Show the running/stopped label next to the bar widget glyph."

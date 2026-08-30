@@ -37,10 +37,9 @@ The bar widget shows `running` / `stopped` (or just an icon, if you turn off the
 | --- | --- | --- | --- |
 | `enable_daemon` | `bool` | `false` | Run `akspraypaint watch` in the background. Toggling off stops the daemon via its PID file. |
 | `last_wallpaper` | `file` | `""` | Source image. The watch daemon and one-shot recolor use this. |
-| `cache_dir` | `folder` | `~/.cache/akspraypaint` | Where recolored wallpapers and the daemon PID file live. **Clear cache** clears it. |
 | `show_label` | `bool` | `true` | Show `running` / `stopped` next to the bar widget glyph. |
 
-`enable_daemon`, `last_wallpaper`, and `cache_dir` are shared across every entry. `show_label` is per-widget-instance.
+`enable_daemon` and `last_wallpaper` are shared across every entry. `show_label` is per-widget-instance.
 
 ## IPC
 
@@ -62,7 +61,7 @@ noctalia msg plugin akinus/spraypaint:watcher all stop
 
 - **Filesystem writes** are limited to the akspraypaint cache directory (`~/.cache/akspraypaint`) and the `last_wallpaper` setting. The plugin does not write to the wallpaper source itself — the actual recolor is done by the `akspraypaint` binary, which produces a new file alongside the source.
 - **No network calls.** Both `akspraypaint` and `matugen` are local.
-- **Process model:** the daemon (`akspraypaint watch`) is started detached via `noctalia.runAsync`. The plugin tracks its state by polling the PID file (`<cache_dir>/watch.pid`) every 5 seconds, so an external kill of the daemon is reflected in the bar widget within one poll.
+- **Process model:** the daemon (`akspraypaint watch`) is started detached via `noctalia.runAsync`. The plugin tracks its state by polling the PID file (`~/.cache/akspraypaint/watch.pid`) every 5 seconds, so an external kill of the daemon is reflected in the bar widget within one poll.
 - **Daemon cleanup:** `onExit` (`reason` in `disable | uninstall | shutdown`) sends the daemon `SIGTERM` and removes its PID file. The plugin does **not** cover `SIGKILL` or process crashes — if you kill the daemon by hand, the bar widget will catch up within 5 seconds.
 - **Wallpaper setter detection** (`swww` / `hyprpaper` / `swaybg` / `feh`) is done inside the `akspraypaint` binary; the plugin does not care which one is in use.
 - **matugen** is technically optional — `akspraypaint` reads `~/.config/noctalia/colors.json` directly. The plugin declares it as a dependency because the v1 of `akspraypaint` shells out to `matugen` to *write* that file when the theme changes; if you manage `colors.json` by other means, `matugen` is not needed.

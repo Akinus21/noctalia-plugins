@@ -7,7 +7,7 @@
 --
 -- v5 plugins can READ declared settings via noctalia.getConfig but cannot
 -- write them. Settings UI (Settings -> Plugins -> Spray Paint) is the only
--- way to persist changes to enable_daemon / last_wallpaper / cache_dir. The
+-- way to persist changes to enable_daemon / last_wallpaper. The
 -- panel input is therefore:
 --   - seeded from the last_wallpaper setting at onOpen
 --   - editable for one-shot "Set" operations (the value persists for the
@@ -136,13 +136,13 @@ local function start_daemon_with(wallpaper_path)
   end)
 end
 
+local PID_PATH = noctalia.expandPath("~/.cache/akspraypaint")
+
 local function stop_daemon()
   busy = true
-  local cache = noctalia.expandPath(noctalia.getConfig("cache_dir")
-    or "~/.cache/akspraypaint")
   noctalia.runAsync({
     "sh", "-c",
-    'PID=$(cat ' .. cache .. '/watch.pid 2>/dev/null) && [ -n "$PID" ] && kill "$PID" 2>/dev/null; rm -f ' .. cache .. '/watch.pid'
+    'PID=$(cat ' .. PID_PATH .. '/watch.pid 2>/dev/null) && [ -n "$PID" ] && kill "$PID" 2>/dev/null; rm -f ' .. PID_PATH .. '/watch.pid'
   }, function()
     busy = false
     render()
@@ -150,15 +150,13 @@ local function stop_daemon()
 end
 
 local function clear_cache()
-  local cache = noctalia.expandPath(noctalia.getConfig("cache_dir")
-    or "~/.cache/akspraypaint")
   busy = true
   noctalia.runAsync({
     "sh", "-c",
-    'PID=$(cat ' .. cache .. '/watch.pid 2>/dev/null) && [ -n "$PID" ] && kill "$PID" 2>/dev/null; rm -rf ' .. cache
+    'PID=$(cat ' .. PID_PATH .. '/watch.pid 2>/dev/null) && [ -n "$PID" ] && kill "$PID" 2>/dev/null; rm -rf ' .. PID_PATH
   }, function()
     busy = false
-    noctalia.log("spraypaint: cache cleared at " .. cache)
+    noctalia.log("spraypaint: cache cleared at " .. PID_PATH)
     render()
   end)
 end

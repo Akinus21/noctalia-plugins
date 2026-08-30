@@ -9,7 +9,7 @@ description = "Recolor the wallpaper to match the active Noctalia theme via the 
 tags = ["wallpaper", "system", "theming", "utility"]
 dependencies = ["akspraypaint", "matugen"]
 
-# Shared settings: enable_daemon + last_wallpaper + cache_dir live at the manifest
+# Shared settings: enable_daemon + last_wallpaper live at the manifest
 # root so the service, widget, and panel all read the same values via
 # noctalia.getConfig(...).
 [[setting]]
@@ -26,13 +26,6 @@ label_key = "settings.last_wallpaper.label"
 description_key = "settings.last_wallpaper.description"
 extensions = [".png", ".jpg", ".jpeg", ".webp", ".avif", ".bmp"]
 default = ""
-
-[[setting]]
-key = "cache_dir"
-type = "folder"
-label_key = "settings.cache_dir.label"
-description_key = "settings.cache_dir.description"
-default = "~/.cache/akspraypaint"
 
 # Background service: keeps the bar widget's daemon indicator fresh by polling
 # the akspraypaint PID file. Writes the boolean to noctalia.state so any entry
