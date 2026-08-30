@@ -11,12 +11,8 @@ Add this repo as a source in Noctalia v5 and any plugin under `akinus/` becomes
 installable from the plugin store.
 
 ```sh
-noctalia msg plugins source add akinus http://10.200.200.4:3000/akinus/noctalia-plugins.git
+noctalia msg plugins source add akinus https://forge.akinus21.com/akinus/noctalia-plugins.git
 ```
-
-(Replace the URL with the public Forgejo URL
-`https://forge.akinus21.com/akinus/noctalia-plugins.git` if you're adding
-from outside the local network.)
 
 ## Layout
 
