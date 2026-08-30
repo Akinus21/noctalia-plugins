@@ -18,16 +18,11 @@ jobs:
   validate:
     runs-on: ubuntu-latest
     steps:
+      - name: Setup Node
+        run: apt-get update && apt-get install -y nodejs npm
+
       - name: Checkout repository
-        run: |
-          head_ref="${{ github.ref }}"
-          if [ "$head_ref" = "refs/heads/main" ]; then
-            git clone --depth 1 http://10.200.200.4:3000/akinus/noctalia-plugins.git .
-          else
-            git clone http://10.200.200.4:3000/akinus/noctalia-plugins.git .
-            git fetch origin "$head_ref"
-            git checkout "$head_ref"
-          fi
+        uses: actions/checkout@v4
 
       - name: Validate plugin manifests
         run: python3 .github/workflows/scripts/validate-plugins.py
