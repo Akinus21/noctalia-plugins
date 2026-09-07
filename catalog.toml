@@ -19,4 +19,4 @@ license = "MIT"
 icon = "paint"
 description = "Recolor the wallpaper and GTK icons to match the active Noctalia theme via the akspraypaint CLI."
 plugin_api = 28
-tags = ["wallpaper", "icons", "system", "theming", "utility"]
+tags = ["wallpaper", "theming", "utility"]
