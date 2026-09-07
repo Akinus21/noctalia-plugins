@@ -1,14 +1,14 @@
 --!nonstrict
 -- Spray Paint: control panel.
 --
--- Renders install status, daemon toggle, wallpaper picker, set, and clear
--- cache. Re-renders on every state change so the indicator tracks the
--- service without polling.
+-- Renders install status, daemon toggle, icon daemon toggle, wallpaper picker,
+-- set, recolor icons, and cache management. Re-renders on every state change
+-- so the indicator tracks the service without polling.
 --
 -- v5 plugins can READ declared settings via noctalia.getConfig but cannot
 -- write them. Settings UI (Settings -> Plugins -> Spray Paint) is the only
--- way to persist changes to enable_daemon / last_wallpaper. The
--- panel input is therefore:
+-- way to persist changes to enable_daemon / enable_icons_watch / last_wallpaper.
+-- The panel input is therefore:
 --   - seeded from the last_wallpaper setting at onOpen
 --   - editable for one-shot "Set" operations (the value persists for the
 --     lifetime of the panel and is written to a plugin-data-dir override
@@ -17,12 +17,14 @@
 --     promote the picked path to the canonical daemon wallpaper.
 
 local STATE_KEY = "daemon_running"
+local ICONS_STATE_KEY = "icons_watcher_running"
 local OVERRIDE_FILENAME = "wallpaper-override"
 local WALLPAPER_EXTS = ".png .jpg .jpeg .webp .avif .bmp"
 
 -- State (lives for the lifetime of the panel entry).
 local installed = false
 local running = false
+local icons_running = false
 local wallpaper = ""        -- panel-local wallpaper path (input field)
 local canonical = ""        -- last_wallpaper from declared setting
 local busy = false
@@ -91,6 +93,10 @@ local function refresh_running()
   running = noctalia.state.get(STATE_KEY) == true
 end
 
+local function refresh_icons_running()
+  icons_running = noctalia.state.get(ICONS_STATE_KEY) == true
+end
+
 local function set_status_message(ok, detail)
   if ok then
     status_message = "Wallpaper set."
@@ -106,6 +112,7 @@ local function recolor_once(path)
     return
   end
   busy = true
+  render()
   noctalia.runAsync({
     "akspraypaint", "run", "--wallpaper", path, "--no-cache",
   }, function(result)
@@ -143,6 +150,7 @@ local PID_PATH = noctalia.expandPath("~/.cache/akspraypaint")
 
 local function stop_daemon()
   busy = true
+  render()
   noctalia.runAsync({
     "sh", "-c",
     'PID=$(cat ' .. PID_PATH .. '/watch.pid 2>/dev/null) && [ -n "$PID" ] && kill "$PID" 2>/dev/null; rm -f ' .. PID_PATH .. '/watch.pid'
@@ -152,11 +160,26 @@ local function stop_daemon()
   end)
 end
 
-local function clear_cache()
+local ICONS_PID_PATH = noctalia.expandPath("~/.cache/akspraypaint/icons-watch.pid")
+
+local function stop_icons_daemon()
   busy = true
+  render()
   noctalia.runAsync({
     "sh", "-c",
-    'PID=$(cat ' .. PID_PATH .. '/watch.pid 2>/dev/null) && [ -n "$PID" ] && kill "$PID" 2>/dev/null; rm -rf ' .. PID_PATH
+    'PID=$(cat ' .. ICONS_PID_PATH .. ' 2>/dev/null) && [ -n "$PID" ] && kill "$PID" 2>/dev/null; rm -f ' .. ICONS_PID_PATH
+  }, function()
+    busy = false
+    render()
+  end)
+end
+
+local function clear_cache()
+  busy = true
+  render()
+  noctalia.runAsync({
+    "sh", "-c",
+    'WATCH_PID=$(cat ' .. PID_PATH .. '/watch.pid 2>/dev/null) && [ -n "$WATCH_PID" ] && kill "$WATCH_PID" 2>/dev/null; rm -rf ' .. PID_PATH
   }, function()
     busy = false
     noctalia.log("spraypaint: cache cleared at " .. PID_PATH)
@@ -227,6 +250,35 @@ local function daemon_row()
   })
 end
 
+local function icons_daemon_row()
+  return ui.row({
+    gap = 12,
+    align = "center",
+  }, {
+    ui.toggle({
+      checked = icons_running,
+      enabled = installed and not busy,
+      onChange = "onToggleIconsWatch",
+    }),
+    ui.column({
+      gap = 2,
+      flexGrow = 1,
+    }, {
+      ui.label({
+        text = tr("settings.enable_icons_watch.label"),
+        fontWeight = "medium",
+      }),
+      ui.label({
+        text = icons_running
+          and tr("settings.icons_daemon_running.label")
+          or tr("settings.icons_daemon_stopped.label"),
+        color = "on_surface_variant",
+        fontSize = 12,
+      }),
+    }),
+  })
+end
+
 local function wallpaper_row()
   return ui.column({
     gap = 6,
@@ -281,6 +333,7 @@ end
 function render()
   refresh_canonical()
   refresh_running()
+  refresh_icons_running()
   panel.render(ui.scroll({
     padding = 20,
     gap = 16,
@@ -288,6 +341,8 @@ function render()
   }, {
     install_row(),
     daemon_row(),
+    ui.separator({ thickness = 1 }),
+    icons_daemon_row(),
     ui.separator({ thickness = 1 }),
     wallpaper_row(),
     status_row(),
@@ -305,6 +360,22 @@ function render()
         variant = "outline",
         enabled = not busy,
         onClick = "onOpenSettings",
+      }),
+    }),
+    ui.row({
+      gap = 8,
+    }, {
+      ui.button({
+        text = tr("settings.recolor_icons.label"),
+        variant = "outline",
+        enabled = installed and not busy,
+        onClick = "onRecolorIcons",
+      }),
+      ui.button({
+        text = tr("settings.clear_icons_cache.label"),
+        variant = "outline",
+        enabled = installed and not busy,
+        onClick = "onClearIconsCache",
       }),
     }),
     ui.button({
@@ -423,8 +494,59 @@ function onClearCache()
   clear_cache()
 end
 
+function onRecolorIcons()
+  busy = true
+  render()
+  noctalia.runAsync({ "akspraypaint", "icons", "recolor" }, function(result)
+    busy = false
+    if result ~= nil and result.exitCode == 0 then
+      noctalia.notify("Spray Paint", "Icons recolored to PurpleHaze.")
+    else
+      noctalia.notifyError(
+        "Spray Paint",
+        "Icons recolor failed: " .. (result and result.stderr or "unknown")
+      )
+    end
+    render()
+  end)
+end
+
+function onClearIconsCache()
+  busy = true
+  render()
+  noctalia.runAsync({ "akspraypaint", "icons", "clean" }, function(result)
+    busy = false
+    noctalia.log("spraypaint: icons cache cleared")
+    render()
+  end)
+end
+
+function onToggleIconsWatch(value)
+  if value == "true" then
+    busy = true
+    render()
+    noctalia.runAsync({ "akspraypaint", "icons", "watch" }, function(result)
+      busy = false
+      if result ~= nil and result.exitCode ~= 0 then
+        noctalia.notifyError(
+          "Spray Paint",
+          "akspraypaint icons watch failed: " .. (result.stderr or "unknown")
+        )
+      end
+      render()
+    end)
+  else
+    stop_icons_daemon()
+  end
+end
+
 -- Re-render when the watcher flips daemon_running so the toggle tracks it.
 noctalia.state.watch(STATE_KEY, function()
   refresh_running()
+  render()
+end)
+
+noctalia.state.watch(ICONS_STATE_KEY, function()
+  refresh_icons_running()
   render()
 end)

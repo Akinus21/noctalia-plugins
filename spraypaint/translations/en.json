@@ -1,55 +1,73 @@
 {
   "settings": {
     "enable_daemon": {
-      "label": "Enable watch daemon",
+      "label": "Enable wallpaper watch daemon",
       "description": "Run akspraypaint watch in the background so the wallpaper auto-recolors on every theme change."
+    },
+    "enable_icons_watch": {
+      "label": "Enable icon recoloring daemon",
+      "description": "Run akspraypaint icons watch so GTK icons auto-recolor on every theme change."
+    },
+    "icons_daemon_running": {
+      "label": "Icon recoloring daemon is running",
+      "description": "GTK icons are being kept in sync with theme changes."
+    },
+    "icons_daemon_stopped": {
+      "label": "Icon recoloring daemon is stopped",
+      "description": "Toggle Enable icon recoloring daemon or click Recolor icons now to recolor once."
     },
     "last_wallpaper": {
       "label": "Wallpaper",
-      "description": "Source image that the watch daemon and one-shot recolor use."
-    },
-    "show_label": {
-      "label": "Show label",
-      "description": "Show the running/stopped label next to the bar widget glyph."
+      "description": "The wallpaper to keep in sync with theme changes."
     },
     "installed": {
-      "label": "AKSprayPaint is installed",
+      "label": "akspraypaint is installed and up to date",
       "description": "The akspraypaint CLI was found on PATH."
     },
     "not_installed": {
-      "label": "AKSprayPaint not found",
-      "description": "Install akspraypaint via Homebrew: brew install akspraypaint."
+      "label": "akspraypaint is not installed",
+      "description": "Install it with: brew install akinus/tap/akspraypaint"
     },
     "recheck": {
       "label": "Recheck",
       "description": "Re-run the install check."
     },
     "daemon_running": {
-      "label": "Watch daemon is running",
+      "label": "Wallpaper daemon is running",
       "description": "Theme changes will recolor the wallpaper automatically."
     },
     "daemon_stopped": {
-      "label": "Watch daemon is stopped",
-      "description": "Toggle Enable watch daemon or click Set to recolor once."
+      "label": "Wallpaper daemon is stopped",
+      "description": "Toggle Enable wallpaper watch daemon or click Set to recolor once."
     },
     "browse": {
       "label": "Browse",
-      "description": "Pick an image file."
+      "description": "Pick a wallpaper file."
     },
     "set": {
       "label": "Set",
       "description": "Recolor the selected wallpaper once (no daemon required)."
     },
     "clear_cache": {
-      "label": "Clear cache",
-      "description": "Delete the akspraypaint cache directory (also stops the watch daemon via its PID file)."
+      "label": "Clear wallpaper cache",
+      "description": "Delete the akspraypaint wallpaper cache directory (also stops the wallpaper watch daemon)."
+    },
+    "recolor_icons": {
+      "label": "Recolor icons now",
+      "description": "Recolor GTK icons to match the active theme once."
+    },
+    "clear_icons_cache": {
+      "label": "Clear icons cache",
+      "description": "Delete the PurpleHaze icon theme from ~/.local/share/icons."
+    },
+    "show_label": {
+      "label": "Show label",
+      "description": "Show the daemon status label next to the bar icon."
     },
     "running_label": "running",
     "stopped_label": "stopped"
   },
   "errors": {
-    "install_missing": "AKSprayPaint not found on PATH. Install with: brew install akspraypaint",
-    "wallpaper_missing": "Pick a wallpaper first.",
-    "cache_missing": "Cache directory does not exist."
+    "wallpaper_missing": "No wallpaper specified."
   }
 }

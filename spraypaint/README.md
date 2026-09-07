@@ -1,67 +1,29 @@
 # Spray Paint
 
-Recolor the wallpaper to match the active Noctalia theme. Reads `~/.config/noctalia/colors.json`, extracts the palette with `matugen`, and applies an Oklch color transfer via the [`akspraypaint`](https://github.com/Akinus21/akspraypaint) CLI. The recolored wallpaper is cached and reused on subsequent runs.
+Recolor the wallpaper and GTK icons to match the active Noctalia theme. Reads `~/.config/noctalia/colors.json`, extracts the palette with `matugen`, and applies an Oklch color transfer via the [`akspraypaint`](https://github.com/Akinus21/AKSprayPaint) CLI.
 
-When the watch daemon is on, the wallpaper auto-recolors on every theme change. Without the daemon, click **Set** in the control panel for a one-shot recolor.
-
-This is a v5-native re-implementation of [`akspraypaint-provider`](https://github.com/Akinus21/noctalia-plugins/tree/main/akspraypaint-provider). The old v4 plugin used Quickshell QML and the `Quickshell.Io` `Process` type; v5 plugins are trusted unsandboxed Luau and use `noctalia.runAsync` / `noctalia.runStream` instead.
-
-## Plugin
-
-| Field | Value |
-| --- | --- |
-| ID | `akinus/spraypaint` |
-| Entries | Bar widget: `status`; panel: `control`; service: `watcher` |
-| Panel command | `noctalia msg panel-toggle akinus/spraypaint:control` |
+- **Wallpaper**: The recolored wallpaper is cached in `~/.cache/akspraypaint/` and reused on subsequent runs. Enable the wallpaper watch daemon for automatic recoloring on theme changes.
+- **GTK Icons**: Recolored icons are written to `~/.local/share/icons/PurpleHaze/` and applied via `gsettings set org.gnome.desktop.interface icon-theme 'PurpleHaze'`. Enable the icon recoloring daemon for automatic updates on theme changes.
 
 ## Requirements
 
-- `akspraypaint` CLI on `PATH`. Install via Homebrew: `brew install akspraypaint`
-- `matugen` for theme color extraction. Pulled in as a Homebrew dependency by the `akspraypaint` formula; not strictly required if you point the plugin at a pre-extracted colors.json.
-- A Linux desktop compositor that ships one of `swww`, `hyprpaper`, `swaybg`, or `feh` (auto-detected by `akspraypaint`).
+- [`akspraypaint`](https://github.com/Akinus21/AKSprayPaint) >= 0.0.78 (install via `brew install akinus/tap/akspraypaint`)
+- `matugen` (for palette extraction; install separately if not bundled)
+- A GTK icon theme installed at `/usr/share/icons/` (e.g. Adwaita or Papirus) — the recolored theme is derived from the currently active icon theme
 
 ## Usage
 
-Add the bar widget, open the panel, and pick a wallpaper:
+1. Install the plugin from the Noctalia plugin catalog.
+2. Click **Recheck** to confirm `akspraypaint` is on PATH.
+3. Pick a wallpaper and click **Set** for a one-shot recolor, or toggle **Enable wallpaper watch daemon** to keep it synced.
+4. Pick a wallpaper and toggle **Enable icon recoloring daemon** to keep GTK icons synced with theme changes.
+5. Use **Recolor icons now** for a one-shot icon recolor without the daemon.
+6. Use **Clear wallpaper cache** or **Clear icons cache** to reset state.
 
-1. **Settings → Plugins → Spray Paint**, or click the bar widget.
-2. The first card shows whether `akspraypaint` is on `PATH`. Click **Recheck** if you just installed it.
-3. Pick a wallpaper in the **Wallpaper** field and click **Set** for a one-shot recolor.
-4. Flip **Enable watch daemon** to keep the wallpaper in sync with theme changes.
+## Architecture
 
-The bar widget shows `running` / `stopped` (or just an icon, if you turn off the label). Clicking it opens the control panel.
-
-## Settings
-
-| Setting | Type | Default | Description |
-| --- | --- | --- | --- |
-| `enable_daemon` | `bool` | `false` | Run `akspraypaint watch` in the background. Toggling off stops the daemon via its PID file. |
-| `last_wallpaper` | `file` | `""` | Source image. The watch daemon and one-shot recolor use this. |
-| `show_label` | `bool` | `true` | Show `running` / `stopped` next to the bar widget glyph. |
-
-`enable_daemon` and `last_wallpaper` are shared across every entry. `show_label` is per-widget-instance.
-
-## IPC
-
-Open the control panel:
-
-```sh
-noctalia msg panel-toggle akinus/spraypaint:control
-```
-
-Stop the watch daemon explicitly:
-
-```sh
-noctalia msg plugin akinus/spraypaint:watcher all stop
-```
-
-(Treat the `stop` message as advisory: `onExit` is the source of truth for cleanup.)
-
-## Notes
-
-- **Filesystem writes** are limited to the akspraypaint cache directory (`~/.cache/akspraypaint`) and the `last_wallpaper` setting. The plugin does not write to the wallpaper source itself — the actual recolor is done by the `akspraypaint` binary, which produces a new file alongside the source.
-- **No network calls.** Both `akspraypaint` and `matugen` are local.
-- **Process model:** the daemon (`akspraypaint watch`) is started detached via `noctalia.runAsync`. The plugin tracks its state by polling the PID file (`~/.cache/akspraypaint/watch.pid`) every 5 seconds, so an external kill of the daemon is reflected in the bar widget within one poll.
-- **Daemon cleanup:** `onExit` (`reason` in `disable | uninstall | shutdown`) sends the daemon `SIGTERM` and removes its PID file. The plugin does **not** cover `SIGKILL` or process crashes — if you kill the daemon by hand, the bar widget will catch up within 5 seconds.
-- **Wallpaper setter detection** (`swww` / `hyprpaper` / `swaybg` / `feh`) is done inside the `akspraypaint` binary; the plugin does not care which one is in use.
-- **matugen** is technically optional — `akspraypaint` reads `~/.config/noctalia/colors.json` directly. The plugin declares it as a dependency because the v1 of `akspraypaint` shells out to `matugen` to *write* that file when the theme changes; if you manage `colors.json` by other means, `matugen` is not needed.
+- `watcher.luau` — background service: polls `~/.cache/akspraypaint/watch.pid`, writes `noctalia.state.daemon_running`
+- `icons_watcher.luau` — background service: polls `~/.cache/akspraypaint/icons-watch.pid`, writes `noctalia.state.icons_watcher_running`
+- `control.luau` — panel UI: install status, daemon toggles, wallpaper picker, recolor/clean buttons
+- `status.luau` — bar widget: small daemon indicator, click opens the panel
+- The `akspraypaint` CLI handles the actual recoloring work; this plugin is the orchestration layer
