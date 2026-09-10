@@ -17,27 +17,12 @@ description_key = "settings.enable_daemon.description"
 default = false
 
 [[setting]]
-key = "enable_icons_watch"
-type = "bool"
-label_key = "settings.enable_icons_watch.label"
-description_key = "settings.enable_icons_watch.description"
-default = false
-
-[[setting]]
 key = "last_wallpaper"
 type = "file"
 label_key = "settings.last_wallpaper.label"
 description_key = "settings.last_wallpaper.description"
 extensions = [".png", ".jpg", ".jpeg", ".webp", ".avif", ".bmp"]
 default = ""
-
-[[service]]
-id = "watcher"
-entry = "watcher.luau"
-
-[[service]]
-id = "icons_watcher"
-entry = "icons_watcher.luau"
 
 [[widget]]
 id = "status"

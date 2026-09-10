@@ -1,13 +1,13 @@
 --!nonstrict
 -- Spray Paint: control panel.
 --
--- Renders install status, daemon toggle, icon daemon toggle, wallpaper picker,
+-- Renders install status, unified daemon toggle, wallpaper picker,
 -- set, recolor icons, and cache management. Re-renders on every state change
 -- so the indicator tracks the service without polling.
 --
 -- v5 plugins can READ declared settings via noctalia.getConfig but cannot
 -- write them. Settings UI (Settings -> Plugins -> Spray Paint) is the only
--- way to persist changes to enable_daemon / enable_icons_watch / last_wallpaper.
+-- way to persist changes to enable_daemon / last_wallpaper.
 -- The panel input is therefore:
 --   - seeded from the last_wallpaper setting at onOpen
 --   - editable for one-shot "Set" operations (the value persists for the
@@ -17,14 +17,12 @@
 --     promote the picked path to the canonical daemon wallpaper.
 
 local STATE_KEY = "daemon_running"
-local ICONS_STATE_KEY = "icons_watcher_running"
 local OVERRIDE_FILENAME = "wallpaper-override"
 local WALLPAPER_EXTS = ".png .jpg .jpeg .webp .avif .bmp"
 
 -- State (lives for the lifetime of the panel entry).
 local installed = false
 local running = false
-local icons_running = false
 local wallpaper = ""        -- panel-local wallpaper path (input field)
 local canonical = ""        -- last_wallpaper from declared setting
 local busy = false
@@ -93,10 +91,6 @@ local function refresh_running()
   running = noctalia.state.get(STATE_KEY) == true
 end
 
-local function refresh_icons_running()
-  icons_running = noctalia.state.get(ICONS_STATE_KEY) == true
-end
-
 local function set_status_message(ok, detail)
   if ok then
     status_message = "Wallpaper set."
@@ -126,48 +120,56 @@ local function recolor_once(path)
   end)
 end
 
-local function start_daemon_with(wallpaper_path)
+-- Config path for akspraypaint gtkd (gtk-bridge.toml)
+local CONFIG_DIR = noctalia.expandPath("~/.config/akspraypaint")
+local CONFIG_PATH = CONFIG_DIR .. "/gtk-bridge.toml"
+
+local function write_gtkd_config()
+  -- Ensure config directory exists
+  noctalia.runAsync({ "sh", "-c", "mkdir -p " .. CONFIG_DIR })
+  -- Write gtk-bridge.toml with wallpaper + icons both enabled
+  local config = [=[
+[settings]
+wallpaper = true
+icons = true
+flatpak = false
+gtk_theme = true
+cursor_theme = true
+font = false
+color_scheme = true
+
+[watch]
+apps = ["nemo"]
+
+[poll]
+interval_ms = 2000
+launch_grace_ms = 2500
+]=]
+  noctalia.writeFile(CONFIG_PATH, config)
+end
+
+local function start_gtkd()
   busy = true
   render()
-  local argv = { "akspraypaint", "watch" }
-  if wallpaper_path ~= nil and wallpaper_path ~= "" then
-    table.insert(argv, "--wallpaper")
-    table.insert(argv, wallpaper_path)
-  end
-  noctalia.runAsync(argv, function(result)
+  write_gtkd_config()
+  noctalia.runAsync({ "akspraypaint", "gtkd" }, function(result)
     busy = false
     if result ~= nil and result.exitCode ~= 0 then
       noctalia.notifyError(
         "Spray Paint",
-        "akspraypaint watch failed: " .. (result.stderr or "unknown")
+        "akspraypaint gtkd failed: " .. (result.stderr or "unknown")
       )
     end
     render()
   end)
 end
 
-local PID_PATH = noctalia.expandPath("~/.cache/akspraypaint")
-
-local function stop_daemon()
+local function stop_gtkd()
   busy = true
   render()
   noctalia.runAsync({
     "sh", "-c",
-    'PID=$(cat ' .. PID_PATH .. '/watch.pid 2>/dev/null) && [ -n "$PID" ] && kill "$PID" 2>/dev/null; rm -f ' .. PID_PATH .. '/watch.pid'
-  }, function()
-    busy = false
-    render()
-  end)
-end
-
-local ICONS_PID_PATH = noctalia.expandPath("~/.cache/akspraypaint/icons-watch.pid")
-
-local function stop_icons_daemon()
-  busy = true
-  render()
-  noctalia.runAsync({
-    "sh", "-c",
-    'PID=$(cat ' .. ICONS_PID_PATH .. ' 2>/dev/null) && [ -n "$PID" ] && kill "$PID" 2>/dev/null; rm -f ' .. ICONS_PID_PATH
+    "pkill -f 'akspraypaint gtkd' 2>/dev/null; rm -f " .. CONFIG_DIR .. "/gtk-bridge.toml"
   }, function()
     busy = false
     render()
@@ -179,10 +181,10 @@ local function clear_cache()
   render()
   noctalia.runAsync({
     "sh", "-c",
-    'WATCH_PID=$(cat ' .. PID_PATH .. '/watch.pid 2>/dev/null) && [ -n "$WATCH_PID" ] && kill "$WATCH_PID" 2>/dev/null; rm -rf ' .. PID_PATH
+    "pkill -f 'akspraypaint gtkd' 2>/dev/null; rm -rf " .. CONFIG_DIR
   }, function()
     busy = false
-    noctalia.log("spraypaint: cache cleared at " .. PID_PATH)
+    noctalia.log("spraypaint: cache cleared at " .. CONFIG_DIR)
     render()
   end)
 end
@@ -250,35 +252,6 @@ local function daemon_row()
   })
 end
 
-local function icons_daemon_row()
-  return ui.row({
-    gap = 12,
-    align = "center",
-  }, {
-    ui.toggle({
-      checked = icons_running,
-      enabled = installed and not busy,
-      onChange = "onToggleIconsWatch",
-    }),
-    ui.column({
-      gap = 2,
-      flexGrow = 1,
-    }, {
-      ui.label({
-        text = tr("settings.enable_icons_watch.label"),
-        fontWeight = "medium",
-      }),
-      ui.label({
-        text = icons_running
-          and tr("settings.icons_daemon_running.label")
-          or tr("settings.icons_daemon_stopped.label"),
-        color = "on_surface_variant",
-        fontSize = 12,
-      }),
-    }),
-  })
-end
-
 local function wallpaper_row()
   return ui.column({
     gap = 6,
@@ -333,7 +306,6 @@ end
 function render()
   refresh_canonical()
   refresh_running()
-  refresh_icons_running()
   panel.render(ui.scroll({
     padding = 20,
     gap = 16,
@@ -341,8 +313,6 @@ function render()
   }, {
     install_row(),
     daemon_row(),
-    ui.separator({ thickness = 1 }),
-    icons_daemon_row(),
     ui.separator({ thickness = 1 }),
     wallpaper_row(),
     status_row(),
@@ -416,17 +386,11 @@ end
 
 function onToggleDaemon(value)
   -- onChange delivers toggle values as strings ("true"/"false").
-  -- Uses the panel's own wallpaper input (the text box the user can see
-  -- and edit right here) rather than the canonical Settings-page value —
-  -- so toggling watch on runs against whatever path is actually showing
-  -- in the box. Falls back to the canonical setting only if the box is
-  -- empty, and omits --wallpaper entirely (letting akspraypaint use the
-  -- current Noctalia wallpaper) if both are empty.
+  -- Starts or stops akspraypaint gtkd (handles both wallpaper and icon recolor).
   if value == "true" then
-    local target = wallpaper ~= "" and wallpaper or canonical
-    start_daemon_with(target)
+    start_gtkd()
   else
-    stop_daemon()
+    stop_gtkd()
   end
 end
 
@@ -521,32 +485,8 @@ function onClearIconsCache()
   end)
 end
 
-function onToggleIconsWatch(value)
-  if value == "true" then
-    busy = true
-    render()
-    noctalia.runAsync({ "akspraypaint", "icons", "watch" }, function(result)
-      busy = false
-      if result ~= nil and result.exitCode ~= 0 then
-        noctalia.notifyError(
-          "Spray Paint",
-          "akspraypaint icons watch failed: " .. (result.stderr or "unknown")
-        )
-      end
-      render()
-    end)
-  else
-    stop_icons_daemon()
-  end
-end
-
--- Re-render when the watcher flips daemon_running so the toggle tracks it.
+-- Re-render when the daemon flips daemon_running so the toggle tracks it.
 noctalia.state.watch(STATE_KEY, function()
   refresh_running()
-  render()
-end)
-
-noctalia.state.watch(ICONS_STATE_KEY, function()
-  refresh_icons_running()
   render()
 end)

@@ -1,20 +1,8 @@
 {
   "settings": {
     "enable_daemon": {
-      "label": "Enable wallpaper watch daemon",
-      "description": "Run akspraypaint watch in the background so the wallpaper auto-recolors on every theme change."
-    },
-    "enable_icons_watch": {
-      "label": "Enable icon recoloring daemon",
-      "description": "Run akspraypaint icons watch so GTK icons auto-recolor on every theme change."
-    },
-    "icons_daemon_running": {
-      "label": "Icon recoloring daemon is running",
-      "description": "GTK icons are being kept in sync with theme changes."
-    },
-    "icons_daemon_stopped": {
-      "label": "Icon recoloring daemon is stopped",
-      "description": "Toggle Enable icon recoloring daemon or click Recolor icons now to recolor once."
+      "label": "Enable AKSprayPaint daemon",
+      "description": "Run akspraypaint gtkd in the background so the wallpaper and GTK icons auto-recolor on every theme change."
     },
     "last_wallpaper": {
       "label": "Wallpaper",
@@ -33,12 +21,12 @@
       "description": "Re-run the install check."
     },
     "daemon_running": {
-      "label": "Wallpaper daemon is running",
-      "description": "Theme changes will recolor the wallpaper automatically."
+      "label": "Daemon is running",
+      "description": "Wallpaper and icons are being kept in sync with theme changes."
     },
     "daemon_stopped": {
-      "label": "Wallpaper daemon is stopped",
-      "description": "Toggle Enable wallpaper watch daemon or click Set to recolor once."
+      "label": "Daemon is stopped",
+      "description": "Toggle Enable AKSprayPaint daemon or click Set to recolor once."
     },
     "browse": {
       "label": "Browse",
@@ -49,8 +37,8 @@
       "description": "Recolor the selected wallpaper once (no daemon required)."
     },
     "clear_cache": {
-      "label": "Clear wallpaper cache",
-      "description": "Delete the akspraypaint wallpaper cache directory (also stops the wallpaper watch daemon)."
+      "label": "Clear cache",
+      "description": "Stop the daemon and delete the akspraypaint cache directory."
     },
     "recolor_icons": {
       "label": "Recolor icons now",
