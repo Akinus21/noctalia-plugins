@@ -88,7 +88,11 @@ local function check_install()
 end
 
 local function refresh_running()
-  running = noctalia.state.get(STATE_KEY) == true
+  -- Check if akspraypaint gtkd is actually running
+  local alive = noctalia.runSync({
+    "sh", "-c", "pkill -0 -f 'akspraypaint gtkd' 2>/dev/null && echo alive || echo dead"
+  })
+  running = (alive ~= nil and alive.stdout ~= nil and string.find(alive.stdout, "alive") ~= nil)
 end
 
 local function set_status_message(ok, detail)
@@ -124,35 +128,37 @@ end
 local CONFIG_DIR = noctalia.expandPath("~/.config/akspraypaint")
 local CONFIG_PATH = CONFIG_DIR .. "/gtk-bridge.toml"
 
-local function write_gtkd_config()
-  -- Ensure config directory exists
-  noctalia.runAsync({ "sh", "-c", "mkdir -p " .. CONFIG_DIR })
-  -- Write gtk-bridge.toml with wallpaper + icons both enabled
-  local config = [=[
-[settings]
-wallpaper = true
-icons = true
-flatpak = false
-gtk_theme = true
-cursor_theme = true
-font = false
-color_scheme = true
+-- Config is written inline in write_gtkd_config_and_start() for proper sequencing.
 
-[watch]
-apps = ["nemo"]
-
-[poll]
-interval_ms = 2000
-launch_grace_ms = 2500
-]=]
-  noctalia.writeFile(CONFIG_PATH, config)
-end
-
-local function start_gtkd()
+local function write_gtkd_config_and_start()
   busy = true
   render()
-  write_gtkd_config()
-  noctalia.runAsync({ "akspraypaint", "gtkd" }, function(result)
+  -- Write config file synchronously via sh -c, then start gtkd after config exists
+  local config_lines = {
+    "[settings]",
+    "wallpaper = true",
+    "icons = true",
+    "flatpak = false",
+    "gtk_theme = true",
+    "cursor_theme = true",
+    "font = false",
+    "color_scheme = true",
+    "",
+    "[watch]",
+    'apps = ["nemo"]',
+    "",
+    "[poll]",
+    "interval_ms = 2000",
+    "launch_grace_ms = 2500",
+  }
+  local config_content = table.concat(config_lines, "\n")
+  -- Write config then immediately start gtkd in the same shell command
+  local sh_cmd = (
+    "mkdir -p " .. CONFIG_DIR .. " && " ..
+    "printf '%s' " .. string.format("%q", config_content) .. " > " .. CONFIG_PATH .. " && " ..
+    "akspraypaint gtkd"
+  )
+  noctalia.runAsync({ "sh", "-c", sh_cmd }, function(result)
     busy = false
     if result ~= nil and result.exitCode ~= 0 then
       noctalia.notifyError(
@@ -388,7 +394,7 @@ function onToggleDaemon(value)
   -- onChange delivers toggle values as strings ("true"/"false").
   -- Starts or stops akspraypaint gtkd (handles both wallpaper and icon recolor).
   if value == "true" then
-    start_gtkd()
+    write_gtkd_config_and_start()
   else
     stop_gtkd()
   end
@@ -485,8 +491,4 @@ function onClearIconsCache()
   end)
 end
 
--- Re-render when the daemon flips daemon_running so the toggle tracks it.
-noctalia.state.watch(STATE_KEY, function()
-  refresh_running()
-  render()
-end)
+-- Toggle reflects live process state via refresh_running() on every render.
