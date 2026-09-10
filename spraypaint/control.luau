@@ -17,6 +17,7 @@
 --     promote the picked path to the canonical daemon wallpaper.
 
 local STATE_KEY = "daemon_running"
+local GTKD_ENABLED_KEY = "gtkd_was_enabled"
 local OVERRIDE_FILENAME = "wallpaper-override"
 local WALLPAPER_EXTS = ".png .jpg .jpeg .webp .avif .bmp"
 
@@ -378,6 +379,16 @@ function onOpen(_context)
   else
     wallpaper = canonical
   end
+  -- If gtkd was enabled before a restart/logout, restore it
+  local was_enabled = noctalia.state.get(GTKD_ENABLED_KEY) == true
+  if was_enabled then
+    local alive = noctalia.runSync({
+      "sh", "-c", "pkill -0 -f 'akspraypaint gtkd' 2>/dev/null && echo alive || echo dead"
+    })
+    if alive == nil or alive.stdout == nil or string.find(alive.stdout, "alive") == nil then
+      write_gtkd_config_and_start()
+    end
+  end
   render()
 end
 
@@ -394,8 +405,10 @@ function onToggleDaemon(value)
   -- onChange delivers toggle values as strings ("true"/"false").
   -- Starts or stops akspraypaint gtkd (handles both wallpaper and icon recolor).
   if value == "true" then
+    noctalia.state.set(GTKD_ENABLED_KEY, true)
     write_gtkd_config_and_start()
   else
+    noctalia.state.set(GTKD_ENABLED_KEY, false)
     stop_gtkd()
   end
 end
