@@ -30,3 +30,6 @@ end)
 function onClick()
 	noctalia.togglePanel("akinus/niello-startup-manager:control")
 end
+
+-- Initial render so the widget is visible immediately on load
+render()
