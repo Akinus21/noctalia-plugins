@@ -20,3 +20,16 @@ icon = "paint"
 description = "Recolor the wallpaper and GTK icons to match the active Noctalia theme via the akspraypaint CLI."
 plugin_api = 28
 tags = ["wallpaper", "theming", "utility"]
+
+[[plugin]]
+id = "akinus/niello-startup-manager"
+name = "Niello Startup Manager"
+version = "1.0.0"
+updated_at = 1790204854
+added_at = 1790204854
+author = "akinus"
+license = "MIT"
+icon = "rocket"
+description = "Manage niri spawn-at-startup entries via a Noctalia panel. Edits startup.kdl and can add itself to your niri config."
+plugin_api = 3
+tags = ["system", "utility"]
