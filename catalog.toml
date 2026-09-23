@@ -31,11 +31,5 @@ author = "akinus"
 license = "MIT"
 icon = "rocket"
 description = "Manage niri spawn-at-startup entries via a Noctalia panel. Edits startup.kdl and can add itself to your niri config."
-plugin_api = 14
+plugin_api = 5
 tags = ["system", "utility"]
-
-[[plugin.release]]
-plugin_api = 3
-version = "1.0.0"
-updated_at = 1790204854
-rev = "f5ed701b34a748b66c3f8c11575a422d13f8e3ee"

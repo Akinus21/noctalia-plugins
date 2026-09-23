@@ -1,7 +1,7 @@
 id = "akinus/niello-startup-manager"
 name = "Niello Startup Manager"
 version = "1.0.0"
-plugin_api = 14
+plugin_api = 5
 author = "akinus"
 license = "MIT"
 icon = "rocket"
@@ -12,9 +12,6 @@ dependencies = []
 [[widget]]
 id = "status"
 entry = "widget.luau"
-
-[widget.actions]
-left = "panel akinus/niello-startup-manager:control"
 
 [[panel]]
 id = "control"
