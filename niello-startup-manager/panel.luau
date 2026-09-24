@@ -423,7 +423,7 @@ function render()
 	else
 		for _, r in ipairs(rows) do table.insert(body, r) end
 	end
-	panel.render(ui.scroll({ padding = 20, gap = 12, height = 560, stickToBottom = false }, body))
+	panel.render(ui.scroll({ padding = 20, gap = 12, height = "fill" }, body))
 end
 
 -- ----------------------------------------------------------------
