@@ -477,6 +477,8 @@ function onOpen(_context)
 	niri_configured = has_include()
 	if not niri_configured then
 		add_include()
+		write_file(STARTUP_KDL, "
+")  -- create empty file so niri does not fail on missing include
 		niri_configured = true
 		set_status(true, "Added startup.kdl include to niri config.")
 	end
