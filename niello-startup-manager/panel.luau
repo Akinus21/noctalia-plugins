@@ -1,37 +1,28 @@
 --!nonstrict
 -- Niello Startup Manager: control panel.
---
 -- Manages spawn-at-startup entries in ~/.config/niri/startup.kdl.
--- Creates startup.kdl if missing, adds the include directive to config.kdl
--- if not present, and reloads niri after changes.
---
--- Entry format in startup.kdl:
---   spawn-at-startup "program" "arg1" "arg2"
--- or for shell commands:
---   spawn-sh-at-startup "shell command"
 
 local ENTRY_COUNT_KEY = "entry_count"
 
 -- Paths
-local NIRI_CONFIG_DIR = noctalia.expandPath("~/.config/niri")
-local STARTUP_KDL = NIRI_CONFIG_DIR .. "/startup.kdl"
-local CONFIG_KDL = NIRI_CONFIG_DIR .. "/config.kdl"
+local NIRI_CONFIG_DIR
+local STARTUP_KDL
+local CONFIG_KDL
 local INCLUDE_LINE = "include \"./startup.kdl\""
 
 -- State
-local entries = {}       -- { { cmd = {"program","arg"}, shell = bool, enabled = bool, raw = "" }, ... }
+local entries = {}
 local niri_configured = false
 local show_add_shell = false
 local new_cmd = ""
 local new_args = ""
 local new_shell = false
-local edit_index = nil   -- nil means not editing; index into entries if editing
+local edit_index = nil
 local edit_cmd = ""
 local edit_args = ""
 local edit_shell = false
 local status_msg = ""
 local status_ok = true
-local busy = false
 
 local function tr(path)
 	return noctalia.tr(path) or path
@@ -46,13 +37,11 @@ end
 -- File I/O helpers
 -- ----------------------------------------------------------------
 
--- Read the full contents of a file, returning "" if missing.
 local function read_file(path)
 	local content = noctalia.readFile(path)
 	return content or ""
 end
 
--- Write contents to a file. If empty string, remove the file.
 local function write_file(path, content)
 	if content == "" or content == nil then
 		noctalia.removeFile(path)
@@ -65,20 +54,15 @@ end
 -- startup.kdl parsing
 -- ----------------------------------------------------------------
 
--- Parse a single spawn(-sh)-at-startup line into { cmd, shell, enabled, raw }.
--- enabled = false if the line is commented out.
 local function parse_entry(line)
 	local raw = line
-	-- Strip leading whitespace
 	local trimmed = line:match("^%s*(.*)$")
 	if trimmed == "" or trimmed == nil then
 		return nil
 	end
 
 	local enabled = true
-	-- Check for commented-out entry
-	if trimmed:find("^%s*//") or trimmed:find("^%s*/%-") then
-		-- Try to extract the actual command from commented lines
+	if trimmed:find("^%s*//") or trimmed:find("^%s*/%-%") then
 		local commented = trimmed:match("^%s*//%s*(.*)$") or trimmed:match("^%s*/%-%s*(.*)$")
 		if commented then
 			trimmed = commented
@@ -88,7 +72,6 @@ local function parse_entry(line)
 		end
 	end
 
-	-- Match spawn-at-startup or spawn-sh-at-startup
 	local shell = false
 	local args_str = ""
 
@@ -106,13 +89,11 @@ local function parse_entry(line)
 		return nil
 	end
 
-	-- Split args_str into individual quoted strings
 	local cmd = {}
 	for arg in args_str:gmatch('"([^"]*)"') do
 		table.insert(cmd, arg)
 	end
 
-	-- If we couldn't parse quoted args, treat the whole thing as one arg (the program)
 	if #cmd == 0 then
 		cmd = { args_str }
 	end
@@ -120,12 +101,10 @@ local function parse_entry(line)
 	return { cmd = cmd, shell = shell, enabled = enabled, raw = raw }
 end
 
--- Serialize a parsed entry back to KDL.
 local function serialize_entry(e)
 	local prefix = e.shell and "spawn-sh-at-startup" or "spawn-at-startup"
 	local args_str = ""
 	for i, arg in ipairs(e.cmd) do
-		-- Quote each arg, escaping double quotes inside
 		local escaped = arg:gsub('"', '\\"')
 		args_str = args_str .. "\"" .. escaped .. "\""
 		if i < #e.cmd then
@@ -140,7 +119,6 @@ local function serialize_entry(e)
 	end
 end
 
--- Load entries from startup.kdl.
 local function load_entries()
 	local content = read_file(STARTUP_KDL)
 	if content == "" then
@@ -157,86 +135,59 @@ local function load_entries()
 	return result
 end
 
--- Save all entries to startup.kdl.
 local function save_entries(list)
 	local lines = {}
 	for _, e in ipairs(list) do
 		table.insert(lines, serialize_entry(e))
 	end
 	local content = table.concat(lines, "\n")
-	-- Always end with a trailing newline
 	if content ~= "" then
 		content = content .. "\n"
 	end
 	write_file(STARTUP_KDL, content)
 end
 
--- ----------------------------------------------------------------
--- config.kdl include management
--- ----------------------------------------------------------------
-
--- Check whether config.kdl already contains the startup.kdl include.
 local function has_include()
 	local content = read_file(CONFIG_KDL)
 	if content == "" then
 		return false
 	end
-	-- Normalize: strip comments and whitespace, check for the include
-	local normalized = content:gsub("//[^\n]*\n", ""):gsub("/%-[^%]]*%]-/", ""):gsub("%s+", " ")
-	-- Also check raw content since include is insensitive to most variations
 	return content:find(INCLUDE_LINE, 1, true) ~= nil
 end
 
--- Add the include directive to config.kdl before the first non-comment,
--- non-empty line (or at the top), so it appears early in the file.
 local function add_include()
 	local content = read_file(CONFIG_KDL)
 	if content == "" then
-		-- Create a minimal config with the include
 		write_file(CONFIG_KDL, INCLUDE_LINE .. "\n")
-		return
-	end
-
-	-- Find the first non-comment, non-empty line
-	local first_line_idx = nil
-	for i, line in ipairs(content:split("\n")) do
-		local stripped = line:match("^%s*(.*)$")
-		if stripped and stripped ~= "" and not stripped:find("^//") and not stripped:find("^/%-") then
-			first_line_idx = i
-			break
-		end
-	end
-
-	if first_line_idx then
-		local lines = content:split("\n")
-		table.insert(lines, first_line_idx, INCLUDE_LINE)
-		write_file(CONFIG_KDL, table.concat(lines, "\n") .. "\n")
 	else
-		-- File is all comments/empty — just prepend
-		write_file(CONFIG_KDL, INCLUDE_LINE .. "\n" .. content)
+		local first_line_idx = nil
+		for i, line in ipairs(content:split("\n")) do
+			local stripped = line:match("^%s*(.*)$")
+			if stripped and stripped ~= "" and not stripped:find("^//") and not stripped:find("^/%-") then
+				first_line_idx = i
+				break
+			end
+		end
+
+		if first_line_idx then
+			local lines = content:split("\n")
+			table.insert(lines, first_line_idx, INCLUDE_LINE)
+			write_file(CONFIG_KDL, table.concat(lines, "\n") .. "\n")
+		else
+			write_file(CONFIG_KDL, INCLUDE_LINE .. "\n" .. content)
+		end
 	end
 end
 
--- ----------------------------------------------------------------
--- niri reload
--- ----------------------------------------------------------------
-
 local function reload_niri()
-	-- Try the socket-based reload first, fall back to CLI
-	local result = noctalia.runSync({
-		"niri", "msg", "action", "load-config-file"
-	})
-	if result == nil or result.exitCode ~= 0 then
-		-- Try without msg prefix
-		noctalia.runSync({ "niri", "msg", "--", "action", "load-config-file" })
-	end
+	noctalia.runSync({ "niri", "msg", "action", "load-config-file" })
 end
 
 -- ----------------------------------------------------------------
 -- Entry management
 -- ----------------------------------------------------------------
 
-local function add_entry()
+local function do_add_entry()
 	local cmd_str = new_cmd:gsub("^%s+", ""):gsub("%s+$", "")
 	local args_str = new_args:gsub("^%s+", ""):gsub("%s+$", "")
 
@@ -246,7 +197,6 @@ local function add_entry()
 	end
 
 	local cmd_list = {}
-	-- Split args by whitespace, respecting quotes
 	local full_str = cmd_str .. (args_str ~= "" and " " .. args_str or "")
 	for arg in full_str:gmatch('"([^"]*)"') do
 		table.insert(cmd_list, arg)
@@ -268,7 +218,6 @@ local function add_entry()
 	new_shell = false
 	show_add_shell = false
 	set_status(true, "Entry added. Reloading niri…")
-	busy = true
 
 	reload_niri()
 
@@ -281,15 +230,14 @@ local function add_entry()
 	noctalia.state.set(ENTRY_COUNT_KEY, count)
 end
 
-local function delete_entry(index)
+local function do_delete_entry(index)
 	if index < 1 or index > #entries then
 		return
 	end
-	local removed = entries[index]
 	table.remove(entries, index)
 	save_entries(entries)
 	set_status(true, "Entry deleted. Reloading niri…")
-	busy = true
+
 	reload_niri()
 
 	local count = 0
@@ -301,23 +249,15 @@ local function delete_entry(index)
 	noctalia.state.set(ENTRY_COUNT_KEY, count)
 end
 
-local function toggle_entry(index)
+local function do_toggle_entry(index)
 	if index < 1 or index > #entries then
 		return
 	end
 	entries[index].enabled = not entries[index].enabled
 	save_entries(entries)
 	set_status(true, "Entry " .. (entries[index].enabled and "enabled" or "disabled") .. ". Reloading niri…")
-	busy = true
-	reload_niri()
 
-	local count = 0
-	for _, e in ipairs(entries) do
-		if e.enabled then
-			count = count + 1
-		end
-	end
-	noctalia.state.set(ENTRY_COUNT_KEY, count)
+	reload_niri()
 end
 
 local function start_edit(index)
@@ -360,7 +300,7 @@ local function apply_edit()
 	edit_args = ""
 	edit_shell = false
 	set_status(true, "Entry updated. Reloading niri…")
-	busy = true
+
 	reload_niri()
 end
 
@@ -381,7 +321,6 @@ local function entry_rows()
 		local cmd_str = table.concat(e.cmd, " ")
 		local shell_label = e.shell and "[sh] " or ""
 
-		-- Enable/disable toggle
 		local toggle_row = ui.row({
 			gap = 8,
 			align = "center",
@@ -392,9 +331,9 @@ local function entry_rows()
 				enabled = (edit_index == nil),
 				onChange = function(val)
 					if val == "true" then
-						toggle_entry(i)
+						do_toggle_entry(i)
 					else
-						toggle_entry(i)
+						do_toggle_entry(i)
 					end
 				end,
 			}),
@@ -408,7 +347,6 @@ local function entry_rows()
 			}),
 		})
 
-		-- Action buttons (edit / delete)
 		local action_row = ui.row({
 			gap = 4,
 		}, {
@@ -428,7 +366,7 @@ local function entry_rows()
 				controlSize = "sm",
 				enabled = (edit_index == nil),
 				onClick = function()
-					delete_entry(i)
+					do_delete_entry(i)
 					render()
 				end,
 			}),
@@ -456,7 +394,7 @@ local function add_form()
 	if not show_add_shell then
 		return ui.column({ gap = 6 }, {
 			ui.button({
-				text = tr("panel.add_entry.label"),
+				text = "Add entry",
 				variant = "primary",
 				enabled = (edit_index == nil),
 				onClick = function()
@@ -467,7 +405,6 @@ local function add_form()
 		})
 	end
 
-	-- Shell vs binary toggle
 	local type_toggle = ui.row({
 		gap = 8,
 		align = "center",
@@ -480,7 +417,7 @@ local function add_form()
 			end,
 		}),
 		ui.label({
-			text = "Run as shell command (spawn-sh-at-startup)",
+			text = "Run as shell command",
 			fontSize = 12,
 			color = "on_surface_variant",
 		}),
@@ -507,7 +444,7 @@ local function add_form()
 		}),
 		ui.input({
 			value = new_args,
-			placeholder = "Arguments (e.g. \"-c\" \"~/config/waybar/config.jsonc\")",
+			placeholder = "Arguments (e.g. -c ~/config.jsonc)",
 			flexGrow = 1,
 			onChange = function(val)
 				new_args = val
@@ -516,7 +453,7 @@ local function add_form()
 		ui.label({
 			text = new_shell
 				and "Example: notify-send Hello"
-				else "Example: waybar  -c  /home/user/.config/waybar/config.jsonc",
+				else "Example: waybar -c /home/user/.config/waybar/config.jsonc",
 			fontSize = 11,
 			color = "on_surface_variant",
 			wrap = true,
@@ -529,8 +466,7 @@ local function add_form()
 				variant = "primary",
 				enabled = new_cmd ~= "",
 				onClick = function()
-					add_entry()
-					show_add_shell = false
+					do_add_entry()
 					render()
 				end,
 			}),
@@ -632,15 +568,21 @@ local function status_row()
 end
 
 function render()
+	local debug_label = ui.label({
+		text = "DEBUG: panel loaded ok",
+		color = "primary",
+		fontSize = 11,
+	})
+
 	local body_children = {
+		debug_label,
 		ui.label({
 			text = "Niri Startup Manager",
 			fontWeight = "bold",
 			fontSize = 16,
 		}),
 		ui.label({
-			text = niri_configured and "startup.kdl is included in niri config."
-				or "niri config does not yet include startup.kdl.",
+			text = niri_configured and "niri config: ok" or "niri config: missing include",
 			color = niri_configured and "on_surface_variant" or "destructive",
 			fontSize = 12,
 			wrap = true,
@@ -648,26 +590,22 @@ function render()
 		ui.separator({}),
 	}
 
-	-- Add form
 	table.insert(body_children, add_form())
 
-	-- Edit form
 	local ef = edit_form()
 	if ef then
 		table.insert(body_children, ef)
 	end
 
-	-- Status
 	local sr = status_row()
 	if sr then
 		table.insert(body_children, sr)
 	end
 
-	-- Entry list
 	local rows = entry_rows()
 	if #rows == 0 then
 		table.insert(body_children, ui.label({
-			text = "No startup entries. Click Add Entry above.",
+			text = "No startup entries yet.",
 			color = "on_surface_variant",
 			fontSize = 12,
 		}))
@@ -689,6 +627,11 @@ end
 -- ----------------------------------------------------------------
 
 function onOpen(_context)
+	-- Initialize paths on open (avoids calling expandPath at load time)
+	NIRI_CONFIG_DIR = noctalia.expandPath("~/.config/niri")
+	STARTUP_KDL = NIRI_CONFIG_DIR .. "/startup.kdl"
+	CONFIG_KDL = NIRI_CONFIG_DIR .. "/config.kdl"
+
 	entries = load_entries()
 	niri_configured = has_include()
 	if not niri_configured then
