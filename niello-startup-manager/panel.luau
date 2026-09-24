@@ -166,6 +166,21 @@ local function do_add_entry()
 	noctalia.state.set(ENTRY_COUNT_KEY, count)
 end
 
+local function do_run_entry(i)
+	if i < 1 or i > #entries then return end
+	local e = entries[i]
+	local argv = e.shell and { "sh", "-c", table.concat(e.cmd, " ") } or e.cmd
+	noctalia.runAsync(argv, function(result)
+		local ok = result and result.exitCode == 0
+		set_status(ok, ok and ("Ran: " .. e.cmd[1]) or ("Failed: " .. e.cmd[1]))
+		render()
+	end)
+	if not e.enabled then
+		set_status(false, "Cannot run disabled entry: " .. e.cmd[1])
+		render()
+	end
+end
+
 local function do_delete_entry(i)
 	if i < 1 or i > #entries then return end
 	table.remove(entries, i)
@@ -245,6 +260,16 @@ local function entry_rows()
 					edit_cmd = entries[i].cmd[1] or ""
 					edit_args = table.concat(entries[i].cmd, " ", 2)
 					edit_shell = entries[i].shell
+					render()
+				end,
+			}),
+			ui.button({
+				text = "Run",
+				variant = "outline",
+				controlSize = "sm",
+				enabled = (edit_index == nil) and e.enabled,
+				onClick = function()
+					do_run_entry(i)
 					render()
 				end,
 			}),
