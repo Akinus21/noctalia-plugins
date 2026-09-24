@@ -176,7 +176,7 @@ local function do_run_entry(i)
 	end
 	-- Always run via shell so PATH and env are available
 	local cmd_str = table.concat(e.cmd, " ")
-	noctalia.runAsync({ "sh", "-c", "source /etc/profile; " .. cmd_str }, function(result)
+	noctalia.runAsync({ "sh", "-lc", cmd_str }, function(result)
 		if result == nil then
 			set_status(false, "Failed: " .. e.cmd[1] .. " (no result)")
 		elseif result.exitCode == 0 then
