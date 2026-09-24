@@ -24,8 +24,8 @@ tags = ["wallpaper", "theming", "utility"]
 [[plugin]]
 id = "akinus/niello-startup-manager"
 name = "Niello Startup Manager"
-version = "1.0.5"
-updated_at = 1790209502
+version = "1.0.8"
+updated_at = 1790210123
 added_at = 1790204854
 author = "akinus"
 license = "MIT"
