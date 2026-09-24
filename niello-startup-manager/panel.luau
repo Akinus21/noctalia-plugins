@@ -169,16 +169,17 @@ end
 local function do_run_entry(i)
 	if i < 1 or i > #entries then return end
 	local e = entries[i]
+	if not e.enabled then
+		set_status(false, "Cannot run disabled entry: " .. e.cmd[1])
+		render()
+		return
+	end
 	local argv = e.shell and { "sh", "-c", table.concat(e.cmd, " ") } or e.cmd
 	noctalia.runAsync(argv, function(result)
 		local ok = result and result.exitCode == 0
 		set_status(ok, ok and ("Ran: " .. e.cmd[1]) or ("Failed: " .. e.cmd[1]))
 		render()
 	end)
-	if not e.enabled then
-		set_status(false, "Cannot run disabled entry: " .. e.cmd[1])
-		render()
-	end
 end
 
 local function do_delete_entry(i)
