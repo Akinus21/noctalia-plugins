@@ -174,10 +174,16 @@ local function do_run_entry(i)
 		render()
 		return
 	end
-	local argv = e.shell and { "sh", "-c", table.concat(e.cmd, " ") } or e.cmd
-	noctalia.runAsync(argv, function(result)
-		local ok = result and result.exitCode == 0
-		set_status(ok, ok and ("Ran: " .. e.cmd[1]) or ("Failed: " .. e.cmd[1]))
+	-- Always run via shell so PATH and env are available
+	local cmd_str = table.concat(e.cmd, " ")
+	noctalia.runAsync({ "sh", "-c", cmd_str }, function(result)
+		if result == nil then
+			set_status(false, "Failed: " .. e.cmd[1] .. " (no result)")
+		elseif result.exitCode == 0 then
+			set_status(true, "Ran: " .. e.cmd[1])
+		else
+			set_status(false, "Failed: " .. e.cmd[1] .. " (exit " .. tostring(result.exitCode) .. ")")
+		end
 		render()
 	end)
 end
