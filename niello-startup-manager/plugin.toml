@@ -1,6 +1,6 @@
 id = "akinus/niello-startup-manager"
 name = "Niello Startup Manager"
-version = "1.1.5"
+version = "1.1.6"
 plugin_api = 5
 author = "akinus"
 license = "MIT"
@@ -16,6 +16,7 @@ entry = "widget.luau"
 [[panel]]
 id = "control"
 entry = "panel.luau"
-width = "fill"
+width = 480
 placement = "floating"
+height = "fill"
 position = "center"
