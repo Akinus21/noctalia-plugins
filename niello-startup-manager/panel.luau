@@ -176,7 +176,7 @@ local function do_run_entry(i)
 	end
 	-- Always run via shell so PATH and env are available
 	local cmd_str = table.concat(e.cmd, " ")
-	noctalia.runAsync({ "env", "PATH=/var/home/gabriel/.brew/bin:/var/home/gabriel/.local/bin:/usr/local/bin:/usr/bin:/bin", "bash", "-c", cmd_str }, function(result)
+	noctalia.runAsync({ "env", "PATH=/home/linuxbrew/.linuxbrew/bin:/var/home/gabriel/.local/bin:/usr/local/bin:/usr/bin:/bin", "bash", "-c", cmd_str }, function(result)
 		local err = result and result.stderr or ""
 		if result == nil then
 			set_status(false, "Failed: " .. e.cmd[1] .. " (no result)")
