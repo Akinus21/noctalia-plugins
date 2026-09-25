@@ -121,16 +121,15 @@ end
 
 local function add_include()
     local content = read_file(CONFIG_KDL)
-    -- Insert SPAWN_LINE just before the closing "}" of the niri { } block
-    local niri_end = content:match("^%s*}%s*$", content:len() - 1)
-    if niri_end then
-        -- Find the last "}" in the file
-        local last_close = content:match("[^}]*}$")
-        if last_close then
-            content = content:gsub("}$", "\n  " .. SPAWN_LINE .. "\n}")
-        end
+    -- Find last "}" in content and insert SPAWN_LINE before it
+    local rev = content:reverse()
+    local pos_from_end = rev:find("}")
+    if pos_from_end then
+        local pos = #content - pos_from_end + 1
+        local before = content:sub(1, pos - 1)
+        local after = content:sub(pos)
+        content = before .. "  " .. SPAWN_LINE .. "\n" .. after
     else
-        -- No niri { } block found, append at end
         content = content .. "\n  " .. SPAWN_LINE .. "\n"
     end
     write_file(CONFIG_KDL, content)
