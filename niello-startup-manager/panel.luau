@@ -508,8 +508,6 @@ function onOpen(_context)
 	local home = noctalia.expandPath("~") or "/var/home/gabriel"
 	STARTUP_JSON = home .. "/.config/niri/startup_entries.json"
 	STARTUP_SH = home .. "/.config/niri/startup.sh"
-	STARTUP_JSON = home .. "/.config/niri/startup_entries.json"
-	STARTUP_SH = home .. "/.config/niri/startup.sh"
 	CONFIG_KDL = home .. "/.config/niri/config.kdl"
 
 	entries = load_entries()
