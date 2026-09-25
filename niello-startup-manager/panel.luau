@@ -121,14 +121,32 @@ end
 
 local function add_include()
     local content = read_file(CONFIG_KDL)
-    -- Find last "}" in content and insert SPAWN_LINE before it
-    local rev = content:reverse()
-    local pos_from_end = rev:find("}")
-    if pos_from_end then
-        local pos = #content - pos_from_end + 1
-        local before = content:sub(1, pos - 1)
-        local after = content:sub(pos)
-        content = before .. "  " .. SPAWN_LINE .. "\n" .. after
+    -- Find the niri { } block's closing brace by scanning for the first "}" that
+    -- closes the top-level niri block (balanced brace counting).
+    local depth = 0
+    local niri_close_pos = nil
+    local in_string = false
+    local i = 1
+    while i <= #content do
+        local ch = content:sub(i, i)
+        if ch == '"' and (i == 1 or content:sub(i-1, i-1) ~= '\\') then
+            in_string = not in_string
+        elseif not in_string then
+            if ch == '{' then depth = depth + 1
+            elseif ch == '}' then
+                depth = depth - 1
+                if depth == 0 then
+                    niri_close_pos = i
+                    break
+                end
+            end
+        end
+        i = i + 1
+    end
+    if niri_close_pos then
+        local before = content:sub(1, niri_close_pos - 1)
+        local after = content:sub(niri_close_pos)
+        content = before .. "\n  " .. SPAWN_LINE .. "\n" .. after
     else
         content = content .. "\n  " .. SPAWN_LINE .. "\n"
     end
