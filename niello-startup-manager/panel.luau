@@ -318,6 +318,7 @@ end
 
 function render()
     local body = {
+        ui.label({ text = "DEBUG render called entries=" .. #entries, color = "destructive" }),
         ui.label({ text = "Niri Startup Manager", fontWeight = "bold", fontSize = 16 }),
         ui.label({
             text = niri_configured and "niri config: ok" or "niri config: adding…",
