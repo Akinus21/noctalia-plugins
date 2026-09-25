@@ -7,7 +7,7 @@ local ENTRY_COUNT_KEY = "entry_count"
 local STARTUP_JSON
 local STARTUP_SH
 local CONFIG_KDL
-local SPAWN_LINE = 'spawn "bash" "-c" "source /etc/profile && bash ~/.config/niri/startup.sh"'
+local SPAWN_LINE = 'spawn-at-startup "bash" "-c" "source /etc/profile && bash ~/.config/niri/startup.sh"'
 
 local entries = {}
 local niri_configured = false
