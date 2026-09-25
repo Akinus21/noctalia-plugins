@@ -346,7 +346,9 @@ end
 -- ----------------------------------------------------------------
 
 function onOpen(_context)
+    set_status(true, "DEBUG onOpen ran")
     local home = noctalia.expandPath("~") or "/var/home/gabriel"
+    set_status(true, "DEBUG home=" .. home)
     STARTUP_JSON = home .. "/.config/niri/startup_entries.json"
     STARTUP_SH = home .. "/.config/niri/startup.sh"
     CONFIG_KDL = home .. "/.config/niri/config.kdl"
