@@ -121,22 +121,19 @@ end
 
 local function add_include()
     local content = read_file(CONFIG_KDL)
-    local lines = {}
-    for l in content:gmatch("[^\n]*") do table.insert(lines, l) end
-    local first_real = nil
-    for i, l in ipairs(lines) do
-        local s = l:match("^%s*(.*)$")
-        if s and s ~= "" and not s:find("^//") and not s:find("^/%-") then
-            first_real = i
-            break
+    -- Insert SPAWN_LINE just before the closing "}" of the niri { } block
+    local niri_end = content:match("^%s*}%s*$", content:len() - 1)
+    if niri_end then
+        -- Find the last "}" in the file
+        local last_close = content:match("[^}]*}$")
+        if last_close then
+            content = content:gsub("}$", "\n  " .. SPAWN_LINE .. "\n}")
         end
-    end
-    if first_real then
-        table.insert(lines, first_real, SPAWN_LINE)
     else
-        table.insert(lines, SPAWN_LINE)
+        -- No niri { } block found, append at end
+        content = content .. "\n  " .. SPAWN_LINE .. "\n"
     end
-    write_file(CONFIG_KDL, table.concat(lines, "\n") .. "\n")
+    write_file(CONFIG_KDL, content)
 end
 
 local function reload_niri()
