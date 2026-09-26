@@ -444,11 +444,15 @@ function render()
 		for _, r in ipairs(rows) do table.insert(body, r) end
 	end
 
-	panel.render(ui.scroll({
-		padding = 20,
-		gap = 12,
-		stickToBottom = false,
-	}, body))
+	panel.render(ui.column({
+		fill = true,
+	}, {
+		ui.scroll({
+			padding = 20,
+			gap = 12,
+			stickToBottom = false,
+		}, body)
+	}))
 end
 
 -- ----------------------------------------------------------------
