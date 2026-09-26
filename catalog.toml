@@ -31,8 +31,14 @@ author = "akinus"
 license = "MIT"
 icon = "rocket"
 description = "Manage niri spawn-at-startup entries via a Noctalia panel. Adds, edits, deletes, and toggles startup programs."
-plugin_api = 5
+plugin_api = 14
 tags = ["system", "utility"]
+
+[[plugin.release]]
+plugin_api = 5
+version = "1.8.0"
+updated_at = 1790302776
+rev = "0b09b837cc04faa3cce053f64ff197af956ecf9c"
 
 [[plugin.release]]
 plugin_api = 3
