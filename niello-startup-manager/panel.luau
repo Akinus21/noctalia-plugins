@@ -480,7 +480,6 @@ end
 -- ----------------------------------------------------------------
 
 function onOpen(_context)
-	local ok, err = pcall(function()
 	local home = noctalia.expandPath("~") or "/var/home/gabriel"
 	STARTUP_JSON = home .. "/.config/niri/startup_entries.json"
 	STARTUP_SH = home .. "/.config/niri/startup.sh"
