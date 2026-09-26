@@ -501,12 +501,7 @@ function onOpen(_context)
 	status_ok = true
 	show_add_shell = false
 	edit_index = nil
-	end)
-	if not ok then
-		set_status(false, "Error: " .. tostring(err))
-		render()
-	end
+	render()
 end
 
 function onClose()
-end
