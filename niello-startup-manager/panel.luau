@@ -480,6 +480,7 @@ end
 -- ----------------------------------------------------------------
 
 function onOpen(_context)
+	local ok, err = pcall(function()
 	local home = noctalia.expandPath("~") or "/var/home/gabriel"
 	STARTUP_JSON = home .. "/.config/niri/startup_entries.json"
 	STARTUP_SH = home .. "/.config/niri/startup.sh"
@@ -501,7 +502,11 @@ function onOpen(_context)
 	status_ok = true
 	show_add_shell = false
 	edit_index = nil
-	render()
+	end)
+	if not ok then
+		set_status(false, "Error: " .. tostring(err))
+		render()
+	end
 end
 
 function onClose()
