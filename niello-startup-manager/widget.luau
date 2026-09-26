@@ -7,7 +7,7 @@ local ENTRY_COUNT_KEY = "entry_count"
 local count = 0
 
 local function render()
-	barWidget.setGlyph("rocket")
+	barWidget.setGlyph("play")
 	if count == 0 then
 		barWidget.setText("")
 		barWidget.setTooltip("Niello Startup Manager: no entries")
@@ -28,6 +28,7 @@ noctalia.state.watch(ENTRY_COUNT_KEY, function(value)
 end)
 
 function onClick()
+	noctalia.notify("Startup Manager", "Opening panel…")
 	noctalia.togglePanel("akinus/niello-startup-manager:control")
 end
 
