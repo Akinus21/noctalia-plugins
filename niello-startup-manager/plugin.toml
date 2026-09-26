@@ -1,6 +1,6 @@
 id = "akinus/niello-startup-manager"
 name = "Niello Startup Manager"
-version = "1.9.1"
+version = "1.9.2"
 plugin_api = 5
 author = "akinus"
 license = "MIT"

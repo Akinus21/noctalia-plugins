@@ -236,6 +236,15 @@ local function entry_rows()
 		})
 		local actions = ui.row({ gap = 4 }, {
 			ui.button({
+				text = "Run",
+				variant = "primary",
+				controlSize = "sm",
+				enabled = (edit_index == nil),
+				onClick = function()
+					do_run_entry(i)
+				end,
+			}),
+			ui.button({
 				text = "Edit",
 				variant = "outline",
 				controlSize = "sm",
