@@ -25,18 +25,17 @@ Click the widget icon in the bar to open the panel.
 
 On first open, the plugin:
 
-1. Creates `~/.config/niri/startup.kdl` if it doesn't exist
-2. Adds `include "./startup.kdl"` to your `~/.config/niri/config.kdl`
+1. Adds the spawn line to `~/.config/niri/config.kdl` (inside the `niri { }` block)
+2. Creates `~/.config/niri/startup.sh` if it doesn't exist
 3. Reloads the niri config automatically
 
-After that, all changes are written directly to `startup.kdl`.
+After that, all changes are written directly to `startup.sh`.
 
 ## Startup entries
 
-Each entry runs as your user when niri starts.
-
-- **Binary programs** use `spawn-at-startup "program" "arg1" "arg2"`
-- **Shell commands** use `spawn-sh-at-startup "command --with args"` (pipes, variables, etc.)
+Each entry runs as your user when niri starts. Entries are written as
+bash command lines to `startup.sh`, which is sourced by the spawn line
+in `config.kdl`.
 
 Use the panel to add, edit, delete, or disable entries. Changes take effect
 immediately — niri is reloaded after every modification.
@@ -48,7 +47,7 @@ immediately — niri is reloaded after every modification.
 
 ## Notes
 
-- `startup.kdl` is created at `~/.config/niri/startup.kdl`
-- The `include "./startup.kdl"` line is prepended to your `config.kdl`
+- `startup.sh` is created at `~/.config/niri/startup.sh`
+- The spawn line is added inside the `niri { }` block in `config.kdl`
 - Each entry runs as the logged-in user, not as root
-- Disabling an entry comments it out in `startup.kdl` rather than deleting it
+- Disabling an entry comments it out in `startup.sh` rather than deleting it

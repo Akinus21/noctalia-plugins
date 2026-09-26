@@ -1,22 +1,24 @@
 id = "akinus/niello-startup-manager"
 name = "Niello Startup Manager"
-version = "1.9.9"
+version = "1.8.0"
 plugin_api = 5
 author = "akinus"
 license = "MIT"
 icon = "rocket"
-description = "Manage niri spawn-at-startup entries via a Noctalia panel. Edits startup.kdl and can add itself to your niri config."
+description = "Manage niri spawn-at-startup entries via a Noctalia panel. Adds, edits, deletes, and toggles startup programs."
 tags = ["system", "utility"]
-dependencies = []
 
-[[widget]]
+[widget]
 id = "status"
 entry = "widget.luau"
 
-[[panel]]
+[widget.actions]
+left = "panel akinus/niello-startup-manager:control"
+
+[panel]
 id = "control"
 entry = "panel.luau"
 width = 480
-height = "fill"
+height = 560
 placement = "floating"
 position = "center"
