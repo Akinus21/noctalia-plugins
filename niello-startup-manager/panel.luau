@@ -4,7 +4,7 @@
 local ENTRY_COUNT_KEY = "entry_count"
 local STARTUP_KDL
 local CONFIG_KDL
-local INCLUDE_LINE = "include \"./startup.kdl\""
+local SPAWN_LINE = 'spawn-at-startup "bash" "-c" "source /etc/profile && bash ~/.config/niri/startup.sh"'
 
 local entries = {}
 local niri_configured = false
@@ -101,7 +101,7 @@ local function save_entries(list)
 end
 
 local function has_include()
-	return read_file(CONFIG_KDL):find(INCLUDE_LINE, 1, true) ~= nil
+	return read_file(CONFIG_KDL):find(SPAWN_LINE, 1, true) ~= nil
 end
 
 local function add_include()
@@ -117,9 +117,9 @@ local function add_include()
 		end
 	end
 	if first_real then
-		table.insert(lines, first_real, INCLUDE_LINE)
+		table.insert(lines, first_real, SPAWN_LINE)
 	else
-		table.insert(lines, INCLUDE_LINE)
+		table.insert(lines, SPAWN_LINE)
 	end
 	noctalia.writeFile(CONFIG_KDL, table.concat(lines, "\n") .. "\n")
 end
