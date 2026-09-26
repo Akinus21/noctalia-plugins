@@ -493,8 +493,7 @@ function onOpen(_context)
 		set_status(true, "Added spawn entry to niri config.")
 	end
 
-	-- Always ensure the file exists so niri doesn't crash on missing include
-		local count = 0
+	local count = 0
 	for _, e in ipairs(entries) do if e.enabled then count = count + 1 end end
 	noctalia.state.set(ENTRY_COUNT_KEY, count)
 
