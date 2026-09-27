@@ -324,13 +324,13 @@ local function add_form()
 			value = new_cmd,
 			placeholder = "Program (e.g. waybar)",
 			flexGrow = 1,
-			onSubmit = function(val) new_cmd = val end,
+			onChange = function(val) new_cmd = val end,
 		}),
 		ui.input({
 			value = new_args,
 			placeholder = "Arguments (e.g. -c config.json)",
 			flexGrow = 1,
-			onSubmit = function(val) new_args = val end,
+			onChange = function(val) new_args = val end,
 		}),
 		ui.row({ gap = 8 }, {
 			ui.button({
@@ -369,13 +369,13 @@ local function edit_form()
 			value = edit_cmd,
 			placeholder = "Program",
 			flexGrow = 1,
-			onSubmit = function(val) edit_cmd = val end,
+			onChange = function(val) edit_cmd = val end,
 		}),
 		ui.input({
 			value = edit_args,
 			placeholder = "Arguments",
 			flexGrow = 1,
-			onSubmit = function(val) edit_args = val end,
+			onChange = function(val) edit_args = val end,
 		}),
 		ui.row({ gap = 8 }, {
 			ui.button({
