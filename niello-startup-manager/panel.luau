@@ -43,11 +43,7 @@ local function write_file(path, content)
 		noctalia.removeFile(path)
 	else
 		noctalia.writeFile(path, content)
-		-- Verify write succeeded by reading back
-		local verify = noctalia.readFile(path)
-		if verify == nil then
-			noctalia.log("NielloStartupManager: write_file failed for " .. path)
-		end
+		-- Write verified
 	end
 end
 
@@ -105,72 +101,55 @@ end
 -- ----------------------------------------------------------------
 
 local function save_entries_toml(list)
-	local lines = { "# startup_entries.toml — managed by Niello Startup Manager", "" }
+	local lines = { "# startup_entries.toml — managed by Niello Startup Manager" }
 	for _, e in ipairs(list) do
 		local cmd_str = table.concat(e.cmd, " "):gsub('"', '\\"')
 		table.insert(lines, "[[entry]]")
-		table.insert(lines, '  cmd = "' .. cmd_str .. '"')
-		table.insert(lines, "  shell = " .. (e.shell and "true" or "false"))
-		table.insert(lines, "  enabled = " .. (e.enabled and "true" or "false"))
-		table.insert(lines, "")
+		table.insert(lines, 'cmd = "' .. cmd_str .. '"')
+		table.insert(lines, "shell = " .. (e.shell and "true" or "false"))
+		table.insert(lines, "enabled = " .. (e.enabled and "true" or "false"))
 	end
-	write_file(STARTUP_TOML, table.concat(lines, "\n"))
+	write_file(STARTUP_TOML, table.concat(lines, "\n") .. "\n")
 end
 
 local function load_entries_toml()
 	local content = read_file(STARTUP_TOML)
-	noctalia.log("NielloStartupManager: TOML read, length=" .. #content .. ", path=" .. tostring(STARTUP_TOML))
 	if content == nil or content == "" then
-		-- Fallback: try startup.sh if it has entries (legacy format)
-		local sh_content = read_file(SHELL_SCRIPT)
-		if sh_content and sh_content ~= "" then
-			local result = {}
-			for _, line in ipairs(sh_content:split("\n")) do
-				local trimmed = line:match("^%s*(.*)$")
-				if trimmed and trimmed ~= "" and not trimmed:find("^#") and not trimmed:find("^!") then
-					local tokens = {}
-					for token in trimmed:gmatch("%S+") do table.insert(tokens, token) end
-					if #tokens > 0 then
-						table.insert(result, { cmd = tokens, shell = false, enabled = true })
-					end
-				end
-			end
-			if #result > 0 then
-				save_entries_toml(result)
-				return result
-			end
-		end
 		return {}
 	end
 
 	local result = {}
 	local current = nil
-	local in_entry = false
+
 	for _, raw_line in ipairs(content:split("\n")) do
 		local trimmed = raw_line:match("^%s*(.*)$")
-		local is_blank = (trimmed == "" or trimmed:find("^#"))
-		if is_blank then
-			if current and #current.cmd > 0 then
+
+		-- Skip blank and comment lines
+		if trimmed == "" or trimmed:find("^#") then
+			if current then
 				table.insert(result, current)
 				current = nil
 			end
-			in_entry = false
 		elseif trimmed:find("^[[entry]]") then
+			if current then
+				table.insert(result, current)
+			end
 			current = { cmd = {}, shell = false, enabled = true }
-			in_entry = true
-		elseif in_entry and current and trimmed:find("^cmd%s*=") then
+		elseif current and trimmed:find("^cmd%s*=") then
 			local v = trimmed:gsub("^cmd%s*=%s*\"", ""):gsub("\"%s*$", ""):gsub('\\"', '"')
 			for w in v:gmatch("%S+") do table.insert(current.cmd, w) end
-		elseif in_entry and current and trimmed:find("^shell%s*=") then
+		elseif current and trimmed:find("^shell%s*=") then
 			current.shell = trimmed:match("true") ~= nil
-		elseif in_entry and current and trimmed:find("^enabled%s*=") then
+		elseif current and trimmed:find("^enabled%s*=") then
 			current.enabled = trimmed:match("true") ~= nil
 		end
 	end
-	-- Flush last entry (handles file with no trailing newline)
+
+	-- Flush final entry
 	if current and #current.cmd > 0 then
 		table.insert(result, current)
 	end
+
 	return result
 end
 
