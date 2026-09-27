@@ -123,9 +123,10 @@ local function load_entries_toml()
 
 	for _, raw_line in ipairs(content:split("\n")) do
 		local trimmed = raw_line:match("^%s*(.*)$")
+		local is_blank = (trimmed == "" or trimmed:find("^#"))
 
 		-- Skip blank and comment lines
-		if trimmed == "" or trimmed:find("^#") then
+		if is_blank then
 			if current then
 				table.insert(result, current)
 				current = nil
@@ -135,13 +136,15 @@ local function load_entries_toml()
 				table.insert(result, current)
 			end
 			current = { cmd = {}, shell = false, enabled = true }
-		elseif current and trimmed:find("^cmd%s*=") then
-			local v = trimmed:gsub("^cmd%s*=%s*\"", ""):gsub("\"%s*$", ""):gsub('\\"', '"')
-			for w in v:gmatch("%S+") do table.insert(current.cmd, w) end
-		elseif current and trimmed:find("^shell%s*=") then
-			current.shell = trimmed:match("true") ~= nil
-		elseif current and trimmed:find("^enabled%s*=") then
-			current.enabled = trimmed:match("true") ~= nil
+		elseif current then
+			if trimmed:find("^cmd%s*=") then
+				local v = trimmed:gsub("^cmd%s*=%s*\"", ""):gsub("\"%s*$", ""):gsub('\\"', '"')
+				for w in v:gmatch("%S+") do table.insert(current.cmd, w) end
+			elseif trimmed:find("^shell%s*=") then
+				current.shell = trimmed:match("true") ~= nil
+			elseif trimmed:find("^enabled%s*=") then
+				current.enabled = trimmed:match("true") ~= nil
+			end
 		end
 	end
 
@@ -466,14 +469,8 @@ end
 -- ----------------------------------------------------------------
 
 function render()
-	local toml_path = STARTUP_TOML or "(not set)"
 	local body = {
 		ui.label({ text = "Niri Startup Manager", fontWeight = "bold", fontSize = 16 }),
-		ui.label({
-			text = "toml: " .. toml_path,
-			color = "on_surface_variant",
-			fontSize = 9,
-		}),
 		ui.label({
 			text = niri_configured and "niri config: ok" or "niri config: adding spawn line…",
 			color = niri_configured and "on_surface_variant" or "destructive",
@@ -487,17 +484,6 @@ function render()
 		ui.separator({}),
 		add_form(),
 	}
-
-	-- Debug: show raw TOML content
-	local toml_raw = read_file(STARTUP_TOML)
-	if toml_raw and toml_raw ~= "" then
-		table.insert(body, ui.label({
-			text = "TOML(" .. #toml_raw .. " chars): " .. toml_raw:sub(1, 80),
-			color = "on_surface_variant",
-			fontSize = 9,
-			wrap = true,
-		}))
-	end
 
 	local ef = edit_form()
 	if ef then table.insert(body, ef) end
