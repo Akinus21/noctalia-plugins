@@ -9,6 +9,7 @@ local ENTRY_COUNT_KEY = "entry_count"
 
 -- Paths
 local SHELL_SCRIPT
+local STARTUP_TOML
 local CONFIG_KDL
 local SPAWN_LINE = 'spawn-at-startup "bash" "-c" "source /etc/profile && bash ~/.config/niri/startup.sh"'
 
@@ -95,24 +96,60 @@ local function add_spawn_line()
 end
 
 -- ----------------------------------------------------------------
--- startup.sh management
+-- startup_entries.toml persistence
 -- ----------------------------------------------------------------
 
-local function parse_line(line)
-	local trimmed = line:match("^%s*(.*)$")
-	if not trimmed or trimmed == "" then return nil end
-	if trimmed:find("^#") then return nil end
-
-	local tokens = {}
-	for token in trimmed:gmatch('"([^"]*)"') do
-		table.insert(tokens, token)
+local function save_entries_toml(list)
+	local lines = { "# startup_entries.toml — managed by Niello Startup Manager", "" }
+	for _, e in ipairs(list) do
+		local cmd_str = table.concat(e.cmd, " "):gsub('"', '\\"')
+		table.insert(lines, "[[entry]]")
+		table.insert(lines, '  cmd = "' .. cmd_str .. '"')
+		table.insert(lines, "  shell = " .. (e.shell and "true" or "false"))
+		table.insert(lines, "  enabled = " .. (e.enabled and "true" or "false"))
+		table.insert(lines, "")
 	end
-	if #tokens == 0 then return nil end
-
-	return { cmd = tokens, enabled = true }
+	write_file(STARTUP_TOML, table.concat(lines, "\n"))
 end
 
-local function serialize_script(list)
+local function load_entries_toml()
+	local content = read_file(STARTUP_TOML)
+	if content == nil or content == "" then return {} end
+
+	local result = {}
+	local current = nil
+	local in_entry = false
+	for _, line in ipairs(content:split("\n")) do
+		local trimmed = line:match("^%s*(.*)$")
+		if trimmed == "" or trimmed:find("^#") then
+			if current and #current.cmd > 0 then
+				table.insert(result, current)
+			end
+			current = nil
+			in_entry = false
+		elseif trimmed:find("^[[entry]]") then
+			current = { cmd = {}, shell = false, enabled = true }
+			in_entry = true
+		elseif in_entry and trimmed:find("^cmd%s*=") then
+			local v = trimmed:gsub("^cmd%s*=%s*\"", ""):gsub("\"%s*$", ""):gsub('\\"', '"')
+			for w in v:gmatch("%S+") do table.insert(current.cmd, w) end
+		elseif in_entry and trimmed:find("^shell%s*=") then
+			current.shell = trimmed:match("true") ~= nil
+		elseif in_entry and trimmed:find("^enabled%s*=") then
+			current.enabled = trimmed:match("true") ~= nil
+		end
+	end
+	if current and #current.cmd > 0 then
+		table.insert(result, current)
+	end
+	return result
+end
+
+-- ----------------------------------------------------------------
+-- startup.sh generation
+-- ----------------------------------------------------------------
+
+local function save_entries_sh(list)
 	local lines = {
 		"#!/bin/bash",
 		"# startup.sh — managed by Niello Startup Manager",
@@ -123,32 +160,19 @@ local function serialize_script(list)
 		if not e.enabled then
 			table.insert(lines, "# " .. table.concat(e.cmd, " "))
 		else
-			local line = ""
-			for i, arg in ipairs(e.cmd) do
-				local q = arg:gsub('"', '\\"')
-				line = line .. '"' .. q .. '"'
-				if i < #e.cmd then line = line .. " " end
-			end
-			table.insert(lines, line)
+			table.insert(lines, table.concat(e.cmd, " "))
 		end
 	end
-	return table.concat(lines, "\n") .. "\n"
-end
-
-local function load_entries()
-	local content = read_file(SHELL_SCRIPT)
-	if content == "" then return {} end
-
-	local result = {}
-	for _, line in ipairs(content:split("\n")) do
-		local e = parse_line(line)
-		if e then table.insert(result, e) end
-	end
-	return result
+	write_file(SHELL_SCRIPT, table.concat(lines, "\n") .. "\n")
 end
 
 local function save_entries(list)
-	write_file(SHELL_SCRIPT, serialize_script(list))
+	save_entries_toml(list)
+	save_entries_sh(list)
+end
+
+local function load_entries()
+	return load_entries_toml()
 end
 
 -- ----------------------------------------------------------------
@@ -475,6 +499,7 @@ end
 function onOpen(_context)
 	local home = noctalia.expandPath("~") or "/var/home/gabriel"
 	SHELL_SCRIPT = home .. "/.config/niri/startup.sh"
+	STARTUP_TOML = home .. "/.config/niri/startup_entries.toml"
 	CONFIG_KDL = home .. "/.config/niri/config.kdl"
 
 	entries = load_entries()
