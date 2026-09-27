@@ -191,6 +191,16 @@ local function do_add()
 	noctalia.state.set(ENTRY_COUNT_KEY, count)
 end
 
+local function do_run(i)
+	if i < 1 or i > #entries then return end
+	local e = entries[i]
+	local cmd_str = table.concat(e.cmd, " ")
+	local h = io.popen("bash -c " .. "'" .. cmd_str:gsub("'", "'\\''") .. "' 2>&1")
+	local out = h:read("*a")
+	h:close()
+	set_status(true, "Ran: " .. cmd_str)
+end
+
 local function do_delete(i)
 	if i < 1 or i > #entries then return end
 	table.remove(entries, i)
@@ -266,6 +276,15 @@ local function entry_rows()
 			}),
 		})
 		local actions = ui.row({ gap = 4 }, {
+			ui.button({
+				text = "Run",
+				variant = "outline",
+				controlSize = "sm",
+				enabled = (edit_index == nil),
+				onClick = function()
+					do_run(i)
+				end,
+			}),
 			ui.button({
 				text = "Edit",
 				variant = "outline",
