@@ -488,6 +488,17 @@ function render()
 		add_form(),
 	}
 
+	-- Debug: show raw TOML content
+	local toml_raw = read_file(STARTUP_TOML)
+	if toml_raw and toml_raw ~= "" then
+		table.insert(body, ui.label({
+			text = "TOML(" .. #toml_raw .. " chars): " .. toml_raw:sub(1, 80),
+			color = "on_surface_variant",
+			fontSize = 9,
+			wrap = true,
+		}))
+	end
+
 	local ef = edit_form()
 	if ef then table.insert(body, ef) end
 
