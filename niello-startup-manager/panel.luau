@@ -316,8 +316,8 @@ local function add_form()
 	return ui.column({
 		gap = 8,
 		padding = 12,
-		fill = "surface_variant",
 		radius = 8,
+		flexGrow = 1,
 	}, {
 		ui.label({ text = "New startup entry", fontWeight = "medium" }),
 		ui.input({
@@ -361,8 +361,8 @@ local function edit_form()
 	return ui.column({
 		gap = 8,
 		padding = 12,
-		fill = "primary",
 		radius = 8,
+		flexGrow = 1,
 	}, {
 		ui.label({ text = "Edit entry", fontWeight = "medium" }),
 		ui.input({
@@ -444,7 +444,7 @@ function render()
 	end
 
 	panel.render(ui.column({
-		fill = true,
+		flexGrow = 1,
 	}, {
 		ui.scroll({
 			padding = 20,
