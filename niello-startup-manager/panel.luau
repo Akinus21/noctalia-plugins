@@ -119,6 +119,7 @@ end
 
 local function load_entries_toml()
 	local content = read_file(STARTUP_TOML)
+	noctalia.log("NielloStartupManager: TOML read, length=" .. #content .. ", path=" .. tostring(STARTUP_TOML))
 	if content == nil or content == "" then
 		-- Fallback: try startup.sh if it has entries (legacy format)
 		local sh_content = read_file(SHELL_SCRIPT)
@@ -486,8 +487,14 @@ end
 -- ----------------------------------------------------------------
 
 function render()
+	local toml_path = STARTUP_TOML or "(not set)"
 	local body = {
 		ui.label({ text = "Niri Startup Manager", fontWeight = "bold", fontSize = 16 }),
+		ui.label({
+			text = "toml: " .. toml_path,
+			color = "on_surface_variant",
+			fontSize = 9,
+		}),
 		ui.label({
 			text = niri_configured and "niri config: ok" or "niri config: adding spawn line…",
 			color = niri_configured and "on_surface_variant" or "destructive",
@@ -530,7 +537,10 @@ end
 -- ----------------------------------------------------------------
 
 function onOpen(_context)
-	local home = noctalia.expandPath("~") or "/var/home/gabriel"
+	local home = noctalia.expandPath("~")
+	if home == nil or home == "" then
+		home = "/var/home/gabriel"
+	end
 	SHELL_SCRIPT = home .. "/.config/niri/startup.sh"
 	STARTUP_TOML = home .. "/.config/niri/startup_entries.toml"
 	CONFIG_KDL = home .. "/.config/niri/config.kdl"
