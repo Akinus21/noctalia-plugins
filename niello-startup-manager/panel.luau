@@ -197,7 +197,7 @@ local function do_add()
 
 	local full = cmd_str .. (args_str ~= "" and " " .. args_str or "")
 	local cmd_list = {}
-	for a in full:gmatch('"([^"]*)"') do table.insert(cmd_list, a) end
+	for token in full:gmatch("%S+") do table.insert(cmd_list, token) end
 	if #cmd_list == 0 then cmd_list = { full } end
 
 	table.insert(entries, { cmd = cmd_list, enabled = true })
@@ -259,7 +259,7 @@ local function apply_edit()
 
 	local full = cmd_str .. (args_str ~= "" and " " .. args_str or "")
 	local cmd_list = {}
-	for a in full:gmatch('"([^"]*)"') do table.insert(cmd_list, a) end
+	for token in full:gmatch("%S+") do table.insert(cmd_list, token) end
 	if #cmd_list == 0 then cmd_list = { full } end
 
 	entries[edit_index].cmd = cmd_list

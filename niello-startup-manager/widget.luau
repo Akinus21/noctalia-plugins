@@ -28,7 +28,6 @@ noctalia.state.watch(ENTRY_COUNT_KEY, function(value)
 end)
 
 function onClick()
-	noctalia.notify("Startup Manager", "Opening panel…")
 	noctalia.togglePanel("akinus/niello-startup-manager:control")
 end
 
