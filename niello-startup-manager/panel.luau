@@ -123,26 +123,27 @@ local function load_entries_toml()
 
 	for _, raw_line in ipairs(content:split("\n")) do
 		local trimmed = raw_line:match("^%s*(.*)$")
+		local stripped = trimmed:gsub("^%s+", "")
 		local is_blank = (trimmed == "" or trimmed:find("^#"))
 
-		-- Skip blank and comment lines
 		if is_blank then
 			if current then
 				table.insert(result, current)
 				current = nil
 			end
-		elseif trimmed:find("^[[entry]]") then
+		elseif stripped == "[[entry]]" then
 			if current then
 				table.insert(result, current)
 			end
 			current = { cmd = {}, shell = false, enabled = true }
 		elseif current then
-			if trimmed:find("^cmd%s*=") then
-				local v = trimmed:gsub("^cmd%s*=%s*\"", ""):gsub("\"%s*$", ""):gsub('\\"', '"')
+			local k = stripped:match("^([^%s=]+)")
+			if k == "cmd" then
+				local v = trimmed:gsub("^%s+", ""):gsub("^cmd%s*=%s*\"", ""):gsub("\"%s*$", ""):gsub('\\"', '"')
 				for w in v:gmatch("%S+") do table.insert(current.cmd, w) end
-			elseif trimmed:find("^shell%s*=") then
+			elseif k == "shell" then
 				current.shell = trimmed:match("true") ~= nil
-			elseif trimmed:find("^enabled%s*=") then
+			elseif k == "enabled" then
 				current.enabled = trimmed:match("true") ~= nil
 			end
 		end
