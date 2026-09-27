@@ -444,14 +444,9 @@ function render()
 	end
 
 	panel.render(ui.column({
-		flexGrow = 1,
-	}, {
-		ui.scroll({
-			padding = 20,
-			gap = 12,
-			stickToBottom = false,
-		}, body)
-	}))
+		padding = 20,
+		gap = 12,
+	}, body))
 end
 
 -- ----------------------------------------------------------------
