@@ -6,6 +6,7 @@
 -- Each entry runs as the logged-in user when niri starts.
 
 local ENTRY_COUNT_KEY = "entry_count"
+local PLUGIN_VERSION = "2.2.8"
 
 -- Paths
 local SHELL_SCRIPT
@@ -233,8 +234,8 @@ local function do_run(i)
 	local cmd_str = table.concat(e.cmd, " ")
 	noctalia.runAsync({
 		"env",
-		"PATH=/home/linuxbrew/.linuxbrew/bin:/var/home/gabriel/.local/bin:/usr/local/bin:/usr/bin:/bin",
-		"bash", "-lc", cmd_str
+		"PATH=/home/linuxbrew/.linuxbrew/bin:/var/home/gabriel/.local/bin:/usr/local/bin:/usr/bin:/bin:/home/linuxbrew/.linuxbrew/sbin",
+		"bash", "-c", cmd_str
 	}, function(result)
 		set_status(true, "Ran: " .. cmd_str)
 	end)
@@ -474,7 +475,7 @@ end
 
 function render()
 	local body = {
-		ui.label({ text = "Niri Startup Manager", fontWeight = "bold", fontSize = 16 }),
+		ui.label({ text = "Niri Startup Manager v" .. PLUGIN_VERSION, fontWeight = "bold", fontSize = 16 }),
 		ui.label({
 			text = niri_configured and "niri config: ok" or "niri config: adding spawn line…",
 			color = niri_configured and "on_surface_variant" or "destructive",
