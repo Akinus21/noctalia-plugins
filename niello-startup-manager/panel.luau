@@ -231,10 +231,13 @@ local function do_run(i)
 	if i < 1 or i > #entries then return end
 	local e = entries[i]
 	local cmd_str = table.concat(e.cmd, " ")
-	local h = io.popen("bash -c " .. "'" .. cmd_str:gsub("'", "'\\''") .. "' 2>&1")
-	local out = h:read("*a")
-	h:close()
-	set_status(true, "Ran: " .. cmd_str)
+	noctalia.runAsync({
+		"env",
+		"PATH=/home/linuxbrew/.linuxbrew/bin:/var/home/gabriel/.local/bin:/usr/local/bin:/usr/bin:/bin",
+		"bash", "-lc", cmd_str
+	}, function(result)
+		set_status(true, "Ran: " .. cmd_str)
+	end)
 end
 
 local function do_delete(i)
