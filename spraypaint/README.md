@@ -26,7 +26,7 @@ The panel IPC command is `noctalia msg panel-toggle akinus/spraypaint:control`.
 
 ## Requirements
 
-- `akspraypaint` >= 0.0.78 — install via `brew install akinus/tap/akspraypaint`
+- `akspraypaint` >= 0.0.78 — install via `brew install akinus/tap/akspraypaint`. The plugin resolves the binary via PATH, then `/home/linuxbrew/.linuxbrew/bin`, `~/.local/bin`, and `/usr/local/bin`, so it works even when the session PATH lacks the Homebrew prefix.
 - `matugen` — for palette extraction; install separately if not bundled
 - A GTK icon theme installed at `/usr/share/icons/` (e.g. Adwaita or Papirus) — the recolored theme is derived from the currently active icon theme
 

@@ -21,9 +21,6 @@ jobs:
     permissions:
       contents: write
     steps:
-      - name: Setup Node
-        run: apt-get update && apt-get install -y nodejs npm git
-
       - name: Checkout repository
         uses: actions/checkout@v4
         with:
