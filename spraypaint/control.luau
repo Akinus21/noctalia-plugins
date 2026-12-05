@@ -84,8 +84,36 @@ local function refresh_canonical()
   canonical = expand_path(noctalia.getConfig("last_wallpaper"))
 end
 
+-- Resolve the akspraypaint binary once, and remember the answer.
+-- A bare-name lookup is not enough: Noctalia's session PATH often
+-- lacks the install prefix (Homebrew's /home/linuxbrew/.linuxbrew/bin
+-- is the common case — interactive shells source brew's shellenv,
+-- the session does not), which made every call below fail with
+-- command-not-found while the same commands worked in a terminal.
+-- Mirrors the fallback chain the old QML plugin used.
+local cli_path = nil
+local cli_resolved = false
+
+local function resolve_cli()
+  if cli_resolved then
+    return cli_path
+  end
+  cli_resolved = true
+  local found = noctalia.runSync({
+    "sh", "-c",
+    "command -v akspraypaint 2>/dev/null || for d in /home/linuxbrew/.linuxbrew/bin \"$HOME/.local/bin\" /usr/local/bin; do if [ -x \"$d/akspraypaint\" ]; then echo \"$d/akspraypaint\"; break; fi; done",
+  })
+  if found ~= nil and found.stdout ~= nil then
+    local p = (found.stdout:gsub("%s+$", ""))
+    if p ~= "" then
+      cli_path = p
+    end
+  end
+  return cli_path
+end
+
 local function check_install()
-  installed = noctalia.commandExists("akspraypaint")
+  installed = resolve_cli() ~= nil
 end
 
 local function refresh_running()
@@ -110,10 +138,16 @@ local function recolor_once(path)
     render()
     return
   end
+  local cli = resolve_cli()
+  if cli == nil then
+    set_status_message(false, "akspraypaint not found")
+    render()
+    return
+  end
   busy = true
   render()
   noctalia.runAsync({
-    "akspraypaint", "run", "--wallpaper", path, "--no-cache",
+    cli, "run", "--wallpaper", path, "--no-cache",
   }, function(result)
     busy = false
     if result ~= nil and result.exitCode == 0 then
@@ -132,6 +166,12 @@ local CONFIG_PATH = CONFIG_DIR .. "/gtk-bridge.toml"
 -- Config is written inline in write_gtkd_config_and_start() for proper sequencing.
 
 local function write_gtkd_config_and_start()
+  local cli = resolve_cli()
+  if cli == nil then
+    noctalia.notifyError("Spray Paint", "akspraypaint not found")
+    render()
+    return
+  end
   busy = true
   render()
   -- Write config file synchronously via sh -c, then start gtkd after config exists
@@ -157,7 +197,7 @@ local function write_gtkd_config_and_start()
   local sh_cmd = (
     "mkdir -p " .. CONFIG_DIR .. " && " ..
     "printf '%s' " .. string.format("%q", config_content) .. " > " .. CONFIG_PATH .. " && " ..
-    "akspraypaint gtkd"
+    cli .. " gtkd"
   )
   noctalia.runAsync({ "sh", "-c", sh_cmd }, function(result)
     busy = false
@@ -478,9 +518,14 @@ function onClearCache()
 end
 
 function onRecolorIcons()
+  local cli = resolve_cli()
+  if cli == nil then
+    noctalia.notifyError("Spray Paint", "akspraypaint not found")
+    return
+  end
   busy = true
   render()
-  noctalia.runAsync({ "akspraypaint", "icons", "recolor" }, function(result)
+  noctalia.runAsync({ cli, "icons", "recolor" }, function(result)
     busy = false
     if result ~= nil and result.exitCode == 0 then
       noctalia.notify("Spray Paint", "Icons recolored to PurpleHaze.")
@@ -495,9 +540,13 @@ function onRecolorIcons()
 end
 
 function onClearIconsCache()
+  local cli = resolve_cli()
+  if cli == nil then
+    return
+  end
   busy = true
   render()
-  noctalia.runAsync({ "akspraypaint", "icons", "clean" }, function(result)
+  noctalia.runAsync({ cli, "icons", "clean" }, function(result)
     busy = false
     noctalia.log("spraypaint: icons cache cleared")
     render()
