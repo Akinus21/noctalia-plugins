@@ -22,6 +22,8 @@ local COLORS_PATH = noctalia.expandPath("~/.config/noctalia/colors.json")
 
 local busy = false
 local initial_done = false
+local startup_pending = false -- startup recolor waits for outputs
+local pending_ticks = 0
 local last_colors = nil -- last seen colors.json content
 local last_wp = nil -- last seen current-wallpaper path
 
@@ -283,11 +285,23 @@ function update()
     last_wp = wp
     publish_running()
     -- Run the flow once at shell start so a fresh recolor is waiting in
-    -- the wallpaper folder.
-    if auto_enabled() then
-      do_recolor("startup")
-    end
+    -- the wallpaper folder — but outputs may not be enumerated yet this
+    -- early, in which case the current wallpaper is not resolvable and
+    -- the recolor would use the fallback source. Defer to the first
+    -- tick that can see a wallpaper (bounded: ~15s, then fall back).
+    startup_pending = auto_enabled()
     return
+  end
+
+  if startup_pending then
+    if wp ~= nil or pending_ticks >= 5 then
+      startup_pending = false
+      if auto_enabled() then
+        do_recolor("startup")
+      end
+    else
+      pending_ticks = pending_ticks + 1
+    end
   end
 
   local theme_changed = content ~= nil and last_colors ~= nil and content ~= last_colors
