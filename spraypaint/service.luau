@@ -90,6 +90,11 @@ local function pick_source(override)
     cur = common.fallback_wallpaper()
   end
   if cur == nil or cur == "" then
+    -- Last resort: the original we recorded on a previous run.
+    local orig = stored_source()
+    if orig ~= nil and noctalia.fileExists(orig) then
+      return orig
+    end
     return nil
   end
   if is_own_output(cur) then
@@ -249,11 +254,10 @@ noctalia.state.watch(KEY.auto, function()
   publish_running()
 end)
 
--- The Settings page owns the persistent default. onConfigChanged also
--- fires for shell settings this service read via getSetting (the
--- current-wallpaper lookups), so only follow it when the plugin's own
--- setting actually changed — a runtime toggle from the panel must not
--- be snapped back by an unrelated wallpaper change.
+-- The Settings page owns the persistent default. onConfigChanged can
+-- also fire for unrelated shell-setting changes, so only follow it when
+-- the plugin's own setting actually changed — a runtime toggle from
+-- the panel must not be snapped back by an unrelated change.
 local last_setting = noctalia.getConfig("enable_daemon") == true
 
 function onConfigChanged()

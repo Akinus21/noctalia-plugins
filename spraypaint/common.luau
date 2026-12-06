@@ -91,23 +91,29 @@ function M.wallpaper_dir()
   return noctalia.expandPath("~/.config/noctalia/wallpapers")
 end
 
--- The wallpaper Noctalia is actually showing: the focused output's
--- configured source, then the shell's default / last wallpaper settings.
+-- The wallpaper Noctalia is actually showing, via the per-output
+-- wallpaper source API. (Reading shell settings with getSetting was
+-- tried first: on 5.6.0 'wallpaper.default.path' matches no config key
+-- — those values live in the shell's own state, not the effective
+-- config — and every miss logs a warning, so polling it spams the log.)
 function M.current_wallpaper()
-  local name = noctalia.focusedOutputName()
-  if name ~= nil then
-    local p = noctalia.wallpaperPath(name)
+  local outs = noctalia.outputs()
+  if type(outs) == "table" then
+    for _, o in ipairs(outs) do
+      if type(o) == "table" and type(o.name) == "string" then
+        local p = noctalia.wallpaperPath(o.name)
+        if p ~= nil and p ~= "" then
+          return p
+        end
+      end
+    end
+  end
+  local focused = noctalia.focusedOutputName()
+  if focused ~= nil then
+    local p = noctalia.wallpaperPath(focused)
     if p ~= nil and p ~= "" then
       return p
     end
-  end
-  local d = noctalia.getSetting("wallpaper.default.path")
-  if type(d) == "string" and d ~= "" then
-    return d
-  end
-  local l = noctalia.getSetting("wallpaper.last.path")
-  if type(l) == "string" and l ~= "" then
-    return l
   end
   return nil
 end
