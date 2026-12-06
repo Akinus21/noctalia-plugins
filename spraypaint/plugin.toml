@@ -1,11 +1,11 @@
 id = "akinus/spraypaint"
 name = "Spray Paint"
-version = "1.1.3"
+version = "1.2.0"
 plugin_api = 28
 author = "akinus"
 license = "MIT"
 icon = "paint"
-description = "Recolor the wallpaper and GTK icons to match the active Noctalia theme via the akspraypaint CLI."
+description = "Recolor the current wallpaper to the active Noctalia theme via the akspraypaint CLI and drop the result into the wallpaper folder. Never applies it — you pick it from the wallpaper panel."
 tags = ["wallpaper", "theming", "utility"]
 dependencies = ["akspraypaint", "matugen"]
 
@@ -35,7 +35,11 @@ label_key = "settings.show_label.label"
 default = true
 
 [widget.actions]
-left = "panel akinus/spraypaint:control"
+left = "panel-toggle akinus/spraypaint:control"
+
+[[service]]
+id = "watcher"
+entry = "service.luau"
 
 [[panel]]
 id = "control"

@@ -1,245 +1,84 @@
 --!nonstrict
 -- Spray Paint: control panel.
 --
--- Renders install status, unified daemon toggle, wallpaper picker,
--- set, recolor icons, and cache management. Re-renders on every state change
--- so the indicator tracks the service without polling.
+-- A thin view over the watcher service (service.luau): everything the
+-- panel shows comes from shared plugin state, and every job it starts is
+-- a request the service executes. The panel itself never runs the CLI
+-- for mutations, never starts daemons, and never applies a wallpaper —
+-- recolored files are dropped into the wallpaper folder by the service
+-- and Gabriel picks them from the wallpaper panel himself.
 --
--- v5 plugins can READ declared settings via noctalia.getConfig but cannot
--- write them. Settings UI (Settings -> Plugins -> Spray Paint) is the only
--- way to persist changes to enable_daemon / last_wallpaper.
--- The panel input is therefore:
---   - seeded from the last_wallpaper setting at onOpen
---   - editable for one-shot "Set" operations (the value persists for the
---     lifetime of the panel and is written to a plugin-data-dir override
---     file so reopening the panel preserves it)
---   - "Open settings" launches Settings -> Spray Paint so the user can
---     promote the picked path to the canonical daemon wallpaper.
+-- v5 plugins can READ declared settings via noctalia.getConfig but
+-- cannot write them; the persistent "enable_daemon" default lives in
+-- Settings -> Plugins -> Spray Paint. The toggle here flips the runtime
+-- switch (shared state) only.
 
-local STATE_KEY = "daemon_running"
-local GTKD_ENABLED_KEY = "gtkd_was_enabled"
-local OVERRIDE_FILENAME = "wallpaper-override"
+local common = require("./common.luau")
+local KEY = common.KEY
+
 local WALLPAPER_EXTS = ".png .jpg .jpeg .webp .avif .bmp"
 
--- State (lives for the lifetime of the panel entry).
-local installed = false
-local running = false
-local wallpaper = ""        -- panel-local wallpaper path (input field)
-local canonical = ""        -- last_wallpaper from declared setting
-local busy = false
-local status_message = ""
+-- Panel-local state.
+local is_open = false
+local override = "" -- one-shot source path typed/picked in the panel
+local checked_cli = nil -- nil = unknown, false = not found, string = path
 
 local function tr(path)
   return noctalia.tr(path) or path
 end
 
-local function err_tr(path)
-  return noctalia.tr(path) or path
+local function state_str(key)
+  local v = noctalia.state.get(key)
+  if type(v) == "string" then
+    return v
+  end
+  return ""
 end
 
-local function expand_path(raw)
-  if raw == nil or raw == "" then
-    return ""
+local function auto_enabled()
+  local v = noctalia.state.get(KEY.auto)
+  if v == nil then
+    return noctalia.getConfig("enable_daemon") == true
   end
-  if string.sub(raw, 1, 1) == "~" then
-    return noctalia.expandPath(raw)
-  end
-  return raw
+  return v == true
 end
 
-local function override_path()
-  local dir = noctalia.pluginDataDir()
-  if dir == nil then
-    return nil
-  end
-  return dir .. "/" .. OVERRIDE_FILENAME
+local function is_busy()
+  return noctalia.state.get(KEY.busy) == true
 end
 
-local function read_override()
-  local p = override_path()
-  if p == nil then
-    return ""
+local function installed()
+  if checked_cli ~= nil then
+    return checked_cli ~= false
   end
-  local content = noctalia.readFile(p)
-  if content == nil then
-    return ""
+  local published = noctalia.state.get(KEY.cli_path)
+  if type(published) == "string" then
+    return published ~= ""
   end
-  -- Trim trailing whitespace/newlines that may have crept in.
-  return (content:gsub("%s+$", ""))
+  return false
 end
 
-local function write_override(value)
-  local p = override_path()
-  if p == nil then
-    return
+local function issue(kind, extra)
+  local cur = noctalia.state.get(KEY.request)
+  local seq = 0
+  if type(cur) == "table" and type(cur.seq) == "number" then
+    seq = cur.seq
   end
-  if value == nil or value == "" then
-    noctalia.removeFile(p)
-    return
-  end
-  noctalia.writeFile(p, value)
-end
-
-local function refresh_canonical()
-  canonical = expand_path(noctalia.getConfig("last_wallpaper"))
-end
-
--- Resolve the akspraypaint binary once, and remember the answer.
--- A bare-name lookup is not enough: Noctalia's session PATH often
--- lacks the install prefix (Homebrew's /home/linuxbrew/.linuxbrew/bin
--- is the common case — interactive shells source brew's shellenv,
--- the session does not), which made every call below fail with
--- command-not-found while the same commands worked in a terminal.
--- Mirrors the fallback chain the old QML plugin used.
-local cli_path = nil
-local cli_resolved = false
-
-local function resolve_cli()
-  if cli_resolved then
-    return cli_path
-  end
-  cli_resolved = true
-  local found = noctalia.runSync({
-    "sh", "-c",
-    "command -v akspraypaint 2>/dev/null || for d in /home/linuxbrew/.linuxbrew/bin \"$HOME/.local/bin\" /usr/local/bin; do if [ -x \"$d/akspraypaint\" ]; then echo \"$d/akspraypaint\"; break; fi; done",
-  })
-  if found ~= nil and found.stdout ~= nil then
-    local p = (found.stdout:gsub("%s+$", ""))
-    if p ~= "" then
-      cli_path = p
+  local cmd = { seq = seq + 1, kind = kind }
+  if extra ~= nil then
+    for k, v in pairs(extra) do
+      cmd[k] = v
     end
   end
-  return cli_path
+  noctalia.state.set(KEY.request, cmd)
 end
 
-local function check_install()
-  installed = resolve_cli() ~= nil
-end
-
-local function refresh_running()
-  -- Check if akspraypaint gtkd is actually running
-  local alive = noctalia.runSync({
-    "sh", "-c", "pkill -0 -f 'akspraypaint gtkd' 2>/dev/null && echo alive || echo dead"
-  })
-  running = (alive ~= nil and alive.stdout ~= nil and string.find(alive.stdout, "alive") ~= nil)
-end
-
-local function set_status_message(ok, detail)
-  if ok then
-    status_message = "Wallpaper set."
-  else
-    status_message = detail or err_tr("errors.wallpaper_missing")
-  end
-end
-
-local function recolor_once(path)
-  if path == "" then
-    set_status_message(false, err_tr("errors.wallpaper_missing"))
-    render()
-    return
-  end
-  local cli = resolve_cli()
-  if cli == nil then
-    set_status_message(false, "akspraypaint not found")
-    render()
-    return
-  end
-  busy = true
-  render()
-  noctalia.runAsync({
-    cli, "run", "--wallpaper", path, "--no-cache",
-  }, function(result)
-    busy = false
-    if result ~= nil and result.exitCode == 0 then
-      set_status_message(true)
-    else
-      set_status_message(false, result and result.stderr or "unknown error")
-    end
-    render()
-  end)
-end
-
--- Config path for akspraypaint gtkd (gtk-bridge.toml)
-local CONFIG_DIR = noctalia.expandPath("~/.config/akspraypaint")
-local CONFIG_PATH = CONFIG_DIR .. "/gtk-bridge.toml"
-
--- Config is written inline in write_gtkd_config_and_start() for proper sequencing.
-
-local function write_gtkd_config_and_start()
-  local cli = resolve_cli()
-  if cli == nil then
-    noctalia.notifyError("Spray Paint", "akspraypaint not found")
-    render()
-    return
-  end
-  busy = true
-  render()
-  -- Write config file synchronously via sh -c, then start gtkd after config exists
-  local config_lines = {
-    "[settings]",
-    "wallpaper = true",
-    "icons = true",
-    "flatpak = false",
-    "gtk_theme = true",
-    "cursor_theme = true",
-    "font = false",
-    "color_scheme = true",
-    "",
-    "[watch]",
-    'apps = ["nemo"]',
-    "",
-    "[poll]",
-    "interval_ms = 2000",
-    "launch_grace_ms = 2500",
-  }
-  local config_content = table.concat(config_lines, "\n")
-  -- Write config then immediately start gtkd in the same shell command
-  local sh_cmd = (
-    "mkdir -p " .. CONFIG_DIR .. " && " ..
-    "printf '%s' " .. string.format("%q", config_content) .. " > " .. CONFIG_PATH .. " && " ..
-    cli .. " gtkd"
-  )
-  noctalia.runAsync({ "sh", "-c", sh_cmd }, function(result)
-    busy = false
-    if result ~= nil and result.exitCode ~= 0 then
-      noctalia.notifyError(
-        "Spray Paint",
-        "akspraypaint gtkd failed: " .. (result.stderr or "unknown")
-      )
-    end
-    render()
-  end)
-end
-
-local function stop_gtkd()
-  busy = true
-  render()
-  noctalia.runAsync({
-    "sh", "-c",
-    "pkill -f 'akspraypaint gtkd' 2>/dev/null; rm -f " .. CONFIG_DIR .. "/gtk-bridge.toml"
-  }, function()
-    busy = false
-    render()
-  end)
-end
-
-local function clear_cache()
-  busy = true
-  render()
-  noctalia.runAsync({
-    "sh", "-c",
-    "pkill -f 'akspraypaint gtkd' 2>/dev/null; rm -rf " .. CONFIG_DIR
-  }, function()
-    busy = false
-    noctalia.log("spraypaint: cache cleared at " .. CONFIG_DIR)
-    render()
-  end)
-end
-
--- UI building blocks. Constructing the tree directly per render keeps the
--- UI in sync with state without bookkeeping which props need updating.
+-- ----------------------------------------------------------------
+-- UI rows
+-- ----------------------------------------------------------------
 
 local function install_row()
+  local ok = installed()
   return ui.row({
     gap = 12,
     align = "center",
@@ -248,12 +87,12 @@ local function install_row()
     radius = 8,
   }, {
     ui.glyph({
-      name = installed and "check" or "x",
+      name = ok and "check" or "x",
       size = 16,
-      color = installed and "primary" or "destructive",
+      color = ok and "primary" or "destructive",
     }),
     ui.label({
-      text = installed
+      text = ok
         and tr("settings.installed.label")
         or tr("settings.not_installed.label"),
       color = "on_surface_variant",
@@ -270,15 +109,16 @@ local function install_row()
   })
 end
 
-local function daemon_row()
+local function auto_row()
+  local auto = auto_enabled()
   return ui.row({
     gap = 12,
     align = "center",
   }, {
     ui.toggle({
-      checked = running,
-      enabled = installed and not busy,
-      onChange = "onToggleDaemon",
+      checked = auto,
+      enabled = not is_busy(),
+      onChange = "onToggleAuto",
     }),
     ui.column({
       gap = 2,
@@ -289,79 +129,130 @@ local function daemon_row()
         fontWeight = "medium",
       }),
       ui.label({
-        text = running
+        text = auto
           and tr("settings.daemon_running.label")
           or tr("settings.daemon_stopped.label"),
         color = "on_surface_variant",
         fontSize = 12,
       }),
+      ui.label({
+        text = "Runtime switch. Set the persistent default in Settings -> Spray Paint.",
+        color = "on_surface_variant",
+        fontSize = 11,
+        wrap = true,
+        maxWidth = 380,
+      }),
     }),
   })
 end
 
-local function wallpaper_row()
+local function source_row()
+  -- Deliberately does not call the getSetting-based current-wallpaper
+  -- lookup: reading shell settings from the panel would make the host
+  -- reload this panel whenever the wallpaper changes. The service
+  -- publishes the source it used; before the first recolor, show the
+  -- configured fallback.
+  local last_source = state_str(KEY.last_source)
+  local current = last_source ~= "" and last_source or (common.fallback_wallpaper() or "")
   return ui.column({
     gap = 6,
   }, {
     ui.label({
-      text = tr("settings.last_wallpaper.label"),
+      text = "Source wallpaper",
       fontWeight = "medium",
+    }),
+    ui.label({
+      text = current ~= "" and current or "No wallpaper detected.",
+      color = "on_surface_variant",
+      fontSize = 11,
+      wrap = true,
+      maxWidth = 400,
     }),
     ui.row({
       gap = 8,
       align = "center",
     }, {
       ui.input({
-        value = wallpaper,
-        placeholder = canonical ~= ""
-          and ("Saved wallpaper: " .. canonical)
-          or tr("settings.last_wallpaper.description"),
+        value = override,
+        placeholder = "One-shot override: paste a different image path",
         flexGrow = 1,
-        enabled = installed and not busy,
-        onChange = "onWallpaperChange",
+        enabled = installed() and not is_busy(),
+        onChange = "onOverrideChange",
       }),
       ui.button({
         text = tr("settings.browse.label"),
         variant = "outline",
         controlSize = "md",
-        enabled = installed and not busy,
+        enabled = installed() and not is_busy(),
         onClick = "onBrowse",
       }),
     }),
+  })
+end
+
+local function output_row()
+  local last_output = state_str(KEY.last_output)
+  return ui.column({
+    gap = 6,
+  }, {
     ui.label({
-      text = "The input is a one-shot path. Click Set to recolor once. "
-        .. "Promote it to the daemon wallpaper via Settings -> Spray Paint.",
+      text = "Output folder (the wallpaper panel's folder)",
+      fontWeight = "medium",
+    }),
+    ui.label({
+      text = common.wallpaper_dir(),
       color = "on_surface_variant",
       fontSize = 11,
       wrap = true,
-      maxWidth = 380,
+      maxWidth = 400,
+    }),
+    ui.label({
+      text = last_output ~= ""
+        and ("Last dropped: " .. last_output)
+        or "Nothing dropped yet this session. Recolors are never applied automatically — pick the result in the wallpaper panel.",
+      color = "on_surface_variant",
+      fontSize = 11,
+      wrap = true,
+      maxWidth = 400,
     }),
   })
 end
 
 local function status_row()
-  if status_message == "" then
+  local err = state_str(KEY.last_error)
+  if err ~= "" then
+    return ui.label({
+      text = err,
+      color = "destructive",
+      fontSize = 12,
+      wrap = true,
+      maxWidth = 400,
+    })
+  end
+  local msg = state_str(KEY.status)
+  if msg == "" then
     return nil
   end
   return ui.label({
-    text = status_message,
+    text = is_busy() and "Working…" or msg,
     color = "on_surface_variant",
     fontSize = 12,
+    wrap = true,
+    maxWidth = 400,
   })
 end
 
 function render()
-  refresh_canonical()
-  refresh_running()
   panel.render(ui.scroll({
     padding = 20,
     gap = 16,
     stickToBottom = false,
   }, {
     install_row(),
-    daemon_row(),
+    auto_row(),
     ui.separator({ thickness = 1 }),
-    wallpaper_row(),
+    source_row(),
+    output_row(),
     status_row(),
     ui.row({
       gap = 8,
@@ -369,13 +260,13 @@ function render()
       ui.button({
         text = tr("settings.set.label"),
         variant = "primary",
-        enabled = installed and wallpaper ~= "" and not busy,
-        onClick = "onSet",
+        enabled = installed() and not is_busy(),
+        onClick = "onRecolorNow",
       }),
       ui.button({
         text = "Open settings",
         variant = "outline",
-        enabled = not busy,
+        enabled = not is_busy(),
         onClick = "onOpenSettings",
       }),
     }),
@@ -385,86 +276,83 @@ function render()
       ui.button({
         text = tr("settings.recolor_icons.label"),
         variant = "outline",
-        enabled = installed and not busy,
+        enabled = installed() and not is_busy(),
         onClick = "onRecolorIcons",
       }),
       ui.button({
         text = tr("settings.clear_icons_cache.label"),
         variant = "outline",
-        enabled = installed and not busy,
+        enabled = installed() and not is_busy(),
         onClick = "onClearIconsCache",
       }),
     }),
     ui.button({
       text = tr("settings.clear_cache.label"),
       variant = "outline",
-      enabled = installed and not busy,
+      enabled = installed() and not is_busy(),
       onClick = "onClearCache",
     }),
   }))
 end
 
--- Global callbacks (referenced by name from ui.* onClick / onChange).
--- Using named handlers avoids re-binding closures across re-renders.
+-- Re-render while open whenever the service publishes new state.
+for _, key in ipairs({
+  KEY.auto, KEY.busy, KEY.cli_path, KEY.last_output,
+  KEY.last_source, KEY.last_error, KEY.status,
+}) do
+  noctalia.state.watch(key, function()
+    if is_open then
+      render()
+    end
+  end)
+end
+
+-- ----------------------------------------------------------------
+-- Callbacks (named globals, referenced from ui.* handlers)
+-- ----------------------------------------------------------------
 
 function onOpen(_context)
-  status_message = ""
-  check_install()
-  -- Seed the panel-local input from the override file (preferred) so a
-  -- picked path survives close/reopen, then fall back to the canonical
-  -- setting.
-  local override = read_override()
-  if override ~= "" then
-    wallpaper = override
-  else
-    wallpaper = canonical
-  end
-  -- If gtkd was enabled before a restart/logout, restore it
-  local was_enabled = noctalia.state.get(GTKD_ENABLED_KEY) == true
-  if was_enabled then
-    local alive = noctalia.runSync({
-      "sh", "-c", "pkill -0 -f 'akspraypaint gtkd' 2>/dev/null && echo alive || echo dead"
-    })
-    if alive == nil or alive.stdout == nil or string.find(alive.stdout, "alive") == nil then
-      write_gtkd_config_and_start()
+  is_open = true
+  override = ""
+  common.with_cli(function(cli)
+    checked_cli = cli or false
+    if is_open then
+      render()
     end
-  end
+  end)
   render()
 end
 
 function onClose()
-  -- Nothing to release: no file watchers or open streams owned by the panel.
+  is_open = false
 end
 
 function onRecheck()
-  check_install()
+  common.reset_cli()
+  checked_cli = nil
+  common.with_cli(function(cli)
+    checked_cli = cli or false
+    if is_open then
+      render()
+    end
+  end)
   render()
 end
 
-function onToggleDaemon(value)
+function onToggleAuto(value)
   -- onChange delivers toggle values as strings ("true"/"false").
-  -- Starts or stops akspraypaint gtkd (handles both wallpaper and icon recolor).
-  if value == "true" then
-    noctalia.state.set(GTKD_ENABLED_KEY, true)
-    write_gtkd_config_and_start()
-  else
-    noctalia.state.set(GTKD_ENABLED_KEY, false)
-    stop_gtkd()
-  end
+  noctalia.state.set(KEY.auto, value == "true")
+  render()
 end
 
-function onWallpaperChange(value)
-  -- ui.input is uncontrolled: value seeds the field, edits arrive here.
-  -- Persist to the override file so reopen preserves the choice. The
-  -- canonical setting remains whatever the user configured in Settings.
-  wallpaper = value
-  write_override(value)
+function onOverrideChange(value)
+  override = value
 end
 
 function onBrowse()
-  -- v5 plugins don't ship a native file picker (only colors via the host).
-  -- Fall back to zenity / kdialog on PATH; if neither exists, instruct the
-  -- user to paste the path.
+  -- v5 plugins don't ship a native file picker (only colors via the
+  -- host). Fall back to zenity / kdialog on PATH; if neither exists,
+  -- instruct the user to paste the path.
   local has_zenity = noctalia.commandExists("zenity")
   local has_kdialog = noctalia.commandExists("kdialog")
   if not has_zenity and not has_kdialog then
@@ -474,8 +362,6 @@ function onBrowse()
     )
     return
   end
-  busy = true
-  render()
   local picker = has_zenity and "zenity" or "kdialog"
   local argv
   if picker == "zenity" then
@@ -491,66 +377,38 @@ function onBrowse()
     }
   end
   noctalia.runAsync(argv, function(result)
-    busy = false
     if result ~= nil and result.exitCode == 0 and result.stdout ~= nil then
       local path = result.stdout:gsub("%s+$", "")
       if path ~= "" then
-        wallpaper = path
-        write_override(path)
+        override = path
       end
     end
-    render()
+    if is_open then
+      render()
+    end
   end)
 end
 
-function onSet()
-  recolor_once(wallpaper)
-end
-
-function onOpenSettings()
-  -- Opens the user's settings UI on this plugin's own page. Used to
-  -- promote the panel-picked wallpaper to the canonical daemon setting.
-  noctalia.openSettings()
-end
-
-function onClearCache()
-  clear_cache()
+function onRecolorNow()
+  local src = nil
+  if override ~= "" then
+    src = override
+  end
+  issue("recolor", { source = src })
 end
 
 function onRecolorIcons()
-  local cli = resolve_cli()
-  if cli == nil then
-    noctalia.notifyError("Spray Paint", "akspraypaint not found")
-    return
-  end
-  busy = true
-  render()
-  noctalia.runAsync({ cli, "icons", "recolor" }, function(result)
-    busy = false
-    if result ~= nil and result.exitCode == 0 then
-      noctalia.notify("Spray Paint", "Icons recolored to PurpleHaze.")
-    else
-      noctalia.notifyError(
-        "Spray Paint",
-        "Icons recolor failed: " .. (result and result.stderr or "unknown")
-      )
-    end
-    render()
-  end)
+  issue("icons")
 end
 
 function onClearIconsCache()
-  local cli = resolve_cli()
-  if cli == nil then
-    return
-  end
-  busy = true
-  render()
-  noctalia.runAsync({ cli, "icons", "clean" }, function(result)
-    busy = false
-    noctalia.log("spraypaint: icons cache cleared")
-    render()
-  end)
+  issue("clean", { target = "icons" })
 end
 
--- Toggle reflects live process state via refresh_running() on every render.
+function onClearCache()
+  issue("clean", { target = "wallpapers" })
+end
+
+function onOpenSettings()
+  noctalia.openSettings()
+end

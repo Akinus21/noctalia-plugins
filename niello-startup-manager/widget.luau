@@ -7,7 +7,7 @@ local ENTRY_COUNT_KEY = "entry_count"
 local count = 0
 
 local function render()
-	barWidget.setGlyph("play")
+	barWidget.setGlyph("player-play")
 	if count == 0 then
 		barWidget.setText("")
 		barWidget.setTooltip("Niello Startup Manager: no entries")
@@ -18,6 +18,12 @@ local function render()
 end
 
 function update()
+	-- Re-read the count the loader service published so the widget is
+	-- correct even when it loaded before the service ran.
+	local v = noctalia.state.get(ENTRY_COUNT_KEY)
+	if type(v) == "number" then
+		count = v
+	end
 	render()
 end
 
