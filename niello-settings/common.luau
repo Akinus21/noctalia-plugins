@@ -14,15 +14,20 @@
 local M = {}
 
 M.KEY = {
-  auth_status = "auth_status", -- string: duo | password | not-installed | mixed ("" = unknown)
+  sudo_status = "sudo_status", -- string: none | password | duo | not-installed | mixed ("" = unknown)
+  login_status = "login_status", -- string: same tokens, for the login setting
   provisioned = "provisioned", -- string: "yes" | "no" ("" = unknown)
   busy = "busy", -- bool: a CLI job is in flight
   cli_path = "cli_path", -- string: resolved niello-settings binary ("" = not found)
   last_error = "last_error", -- string: last failure detail ("" = none)
   status = "status_message", -- string: human-readable last event
-  request = "request", -- table { seq, kind, method? }: panel -> service
-  config_seen = "config_seen", -- string: last auth_method config value the service baselined/applied
+  request = "request", -- table { seq, kind, group?, method? }: panel -> service
+  config_seen_sudo = "config_seen_sudo", -- string: last sudo_method config value the service baselined/applied
+  config_seen_login = "config_seen_login", -- string: last login_method config value the service baselined/applied
 }
+
+M.METHODS = { none = true, password = true, duo = true }
+M.GROUPS = { sudo = true, login = true }
 
 -- ----------------------------------------------------------------
 -- CLI resolution
@@ -82,16 +87,16 @@ end
 -- expected, and its exit code reflects the outcome)
 -- ----------------------------------------------------------------
 
-function M.run_status(cli, done)
-  noctalia.runAsync({ cli, "auth", "status" }, done)
+function M.run_status(cli, group, done)
+  noctalia.runAsync({ cli, group, "status" }, done)
 end
 
 function M.run_provisioned(cli, done)
-  noctalia.runAsync({ cli, "auth", "provisioned" }, done)
+  noctalia.runAsync({ cli, "duo", "provisioned" }, done)
 end
 
-function M.run_apply(cli, method, done)
-  noctalia.runAsync({ cli, "auth", method }, done)
+function M.run_apply(cli, group, method, done)
+  noctalia.runAsync({ cli, group, method }, done)
 end
 
 return M

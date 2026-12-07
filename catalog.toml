@@ -55,12 +55,12 @@ rev = "f5ed701b34a748b66c3f8c11575a422d13f8e3ee"
 [[plugin]]
 id = "akinus/niello-settings"
 name = "Niello Settings"
-version = "1.0.0"
+version = "1.1.0"
 updated_at = 1796677952
 added_at = 1796677952
 author = "akinus"
 license = "MIT"
 icon = "settings"
-description = "Niello-specific settings: switch sudo/polkit authentication between Duo Push and password, via the niello-settings CLI."
+description = "Niello-specific settings: switch sudo/polkit and login/unlock authentication between none, password and Duo Push."
 plugin_api = 28
 tags = ["system", "panel", "utility"]

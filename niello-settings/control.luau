@@ -7,14 +7,14 @@
 -- runs the CLI.
 --
 -- What the panel shows is the LIVE system state (ground truth from
--- `niello-settings auth status`), which is not the same thing as the
--- declared preference in Settings -> Plugins -> Niello Settings: the
--- service applies the preference when it changes, and this panel can
--- also apply immediately with the buttons below.
+-- `niello-settings sudo status` / `login status`), which is not the
+-- same thing as the declared preferences in Settings -> Plugins ->
+-- Niello Settings: the service applies a preference when it changes,
+-- and this panel can also apply immediately with the buttons below.
 --
 -- v5 plugins can READ declared settings via noctalia.getConfig but
--- cannot write them; the persistent auth_method preference lives in
--- Settings -> Plugins -> Niello Settings.
+-- cannot write them; the persistent sudo_method / login_method
+-- preferences live in Settings -> Plugins -> Niello Settings.
 
 local common = require("./common.luau")
 local KEY = common.KEY
@@ -101,12 +101,16 @@ local function install_row()
   })
 end
 
-local function method_value_text()
-  local s = state_str(KEY.auth_status)
+local function value_text(group, s)
   if s == "duo" then
-    return tr("settings.method_duo.label")
+    return tr("settings.value_duo.label")
   elseif s == "password" then
-    return tr("settings.method_password.label")
+    return tr("settings.value_password.label")
+  elseif s == "none" then
+    if group == "login" then
+      return tr("settings.value_none_login.label")
+    end
+    return tr("settings.value_none_sudo.label")
   elseif s == "not-installed" then
     return tr("settings.method_not_installed.label")
   elseif s == "mixed" then
@@ -115,22 +119,25 @@ local function method_value_text()
   return tr("settings.method_unknown.label")
 end
 
-local function method_row()
-  local s = state_str(KEY.auth_status)
+-- One setting section: title, live value, state notes, apply buttons.
+-- group is "sudo" or "login"; status_key is its live-state state key.
+local function method_section(group, title_key, status_key)
+  local s = state_str(status_key)
+  local wired = s == "duo" or s == "password" or s == "mixed"
   local children = {
     ui.label({
-      text = tr("settings.auth_method.label"),
+      text = tr(title_key),
       fontWeight = "medium",
     }),
     ui.label({
-      text = method_value_text(),
+      text = value_text(group, s),
       color = "on_surface_variant",
       fontSize = 12,
       wrap = true,
       maxWidth = 400,
     }),
   }
-  if s == "duo" or s == "password" then
+  if s == "duo" then
     local prov = state_str(KEY.provisioned)
     children[#children + 1] = ui.label({
       text = prov == "yes"
@@ -141,7 +148,7 @@ local function method_row()
       wrap = true,
       maxWidth = 400,
     })
-    if s == "duo" and prov == "no" then
+    if prov == "no" then
       children[#children + 1] = ui.label({
         text = tr("settings.unprovisioned_note.label"),
         color = "on_surface_variant",
@@ -150,9 +157,17 @@ local function method_row()
         maxWidth = 400,
       })
     end
+  elseif s == "none" and group == "login" then
+    children[#children + 1] = ui.label({
+      text = tr("settings.login_none_note.label"),
+      color = "on_surface_variant",
+      fontSize = 11,
+      wrap = true,
+      maxWidth = 400,
+    })
   elseif s == "not-installed" then
     children[#children + 1] = ui.label({
-      text = tr("settings.not_installed_note.label"),
+      text = tr("settings." .. group .. "_not_installed_note.label"),
       color = "on_surface_variant",
       fontSize = 11,
       wrap = true,
@@ -160,13 +175,38 @@ local function method_row()
     })
   elseif s == "mixed" then
     children[#children + 1] = ui.label({
-      text = tr("settings.mixed_note.label"),
+      text = tr("settings." .. group .. "_mixed_note.label"),
       color = "on_surface_variant",
       fontSize = 11,
       wrap = true,
       maxWidth = 400,
     })
   end
+  children[#children + 1] = ui.row({
+    gap = 8,
+  }, {
+    ui.button({
+      text = tr("settings.use_none.label"),
+      variant = s == "none" and "primary" or "outline",
+      controlSize = "sm",
+      enabled = installed() and not is_busy() and s ~= "none" and s ~= "",
+      onClick = group == "sudo" and "onSudoNone" or "onLoginNone",
+    }),
+    ui.button({
+      text = tr("settings.use_password.label"),
+      variant = s == "password" and "primary" or "outline",
+      controlSize = "sm",
+      enabled = installed() and wired and not is_busy() and s ~= "password",
+      onClick = group == "sudo" and "onSudoPassword" or "onLoginPassword",
+    }),
+    ui.button({
+      text = tr("settings.use_duo.label"),
+      variant = s == "duo" and "primary" or "outline",
+      controlSize = "sm",
+      enabled = installed() and wired and not is_busy() and s ~= "duo",
+      onClick = group == "sudo" and "onSudoDuo" or "onLoginDuo",
+    }),
+  })
   return ui.column({ gap = 6 }, children)
 end
 
@@ -195,32 +235,16 @@ local function status_row()
 end
 
 function render()
-  local s = state_str(KEY.auth_status)
-  local wired = s == "duo" or s == "password" or s == "mixed"
   panel.render(ui.scroll({
     padding = 20,
     gap = 16,
     stickToBottom = false,
   }, {
     install_row(),
-    method_row(),
+    method_section("sudo", "settings.sudo_title.label", KEY.sudo_status),
     ui.separator({ thickness = 1 }),
-    ui.row({
-      gap = 8,
-    }, {
-      ui.button({
-        text = tr("settings.use_duo.label"),
-        variant = "primary",
-        enabled = installed() and wired and not is_busy() and s ~= "duo",
-        onClick = "onUseDuo",
-      }),
-      ui.button({
-        text = tr("settings.use_password.label"),
-        variant = "outline",
-        enabled = installed() and wired and not is_busy() and s ~= "password",
-        onClick = "onUsePassword",
-      }),
-    }),
+    method_section("login", "settings.login_title.label", KEY.login_status),
+    ui.separator({ thickness = 1 }),
     ui.label({
       text = tr("settings.apply_note.label"),
       color = "on_surface_variant",
@@ -240,8 +264,8 @@ end
 
 -- Re-render while open whenever the service publishes new state.
 for _, key in ipairs({
-  KEY.auth_status, KEY.provisioned, KEY.busy, KEY.cli_path,
-  KEY.last_error, KEY.status,
+  KEY.sudo_status, KEY.login_status, KEY.provisioned, KEY.busy,
+  KEY.cli_path, KEY.last_error, KEY.status,
 }) do
   noctalia.state.watch(key, function()
     if is_open then
@@ -283,12 +307,28 @@ function onRecheck()
   render()
 end
 
-function onUseDuo()
-  issue("apply", { method = "duo" })
+function onSudoNone()
+  issue("apply", { group = "sudo", method = "none" })
 end
 
-function onUsePassword()
-  issue("apply", { method = "password" })
+function onSudoPassword()
+  issue("apply", { group = "sudo", method = "password" })
+end
+
+function onSudoDuo()
+  issue("apply", { group = "sudo", method = "duo" })
+end
+
+function onLoginNone()
+  issue("apply", { group = "login", method = "none" })
+end
+
+function onLoginPassword()
+  issue("apply", { group = "login", method = "password" })
+end
+
+function onLoginDuo()
+  issue("apply", { group = "login", method = "duo" })
 end
 
 function onOpenSettings()

@@ -1,24 +1,37 @@
 id = "akinus/niello-settings"
 name = "Niello Settings"
-version = "1.0.0"
+version = "1.1.0"
 plugin_api = 28
 author = "akinus"
 license = "MIT"
 icon = "settings"
-description = "Niello-specific settings: switch sudo/polkit authentication between Duo Push and password, via the niello-settings CLI."
+description = "Niello-specific settings: switch sudo/polkit and login/unlock authentication between none, password and Duo Push."
 tags = ["system", "panel", "utility"]
 dependencies = ["niello-settings"]
 
 [[setting]]
-key = "auth_method"
+key = "sudo_method"
 type = "select"
-label_key = "settings.auth_method.label"
-description_key = "settings.auth_method.description"
+label_key = "settings.sudo_method.label"
+description_key = "settings.sudo_method.description"
 options = [
-  { value = "duo", label_key = "settings.auth_method.option_duo" },
-  { value = "password", label_key = "settings.auth_method.option_password" },
+  { value = "none", label_key = "settings.sudo_method.option_none" },
+  { value = "password", label_key = "settings.sudo_method.option_password" },
+  { value = "duo", label_key = "settings.sudo_method.option_duo" },
 ]
 default = "duo"
+
+[[setting]]
+key = "login_method"
+type = "select"
+label_key = "settings.login_method.label"
+description_key = "settings.login_method.description"
+options = [
+  { value = "none", label_key = "settings.login_method.option_none" },
+  { value = "password", label_key = "settings.login_method.option_password" },
+  { value = "duo", label_key = "settings.login_method.option_duo" },
+]
+default = "password"
 
 [[service]]
 id = "engine"
@@ -28,6 +41,6 @@ entry = "service.luau"
 id = "control"
 entry = "control.luau"
 width = 440
-height = 480
+height = 600
 placement = "floating"
 position = "center"
