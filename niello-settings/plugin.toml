@@ -1,0 +1,33 @@
+id = "akinus/niello-settings"
+name = "Niello Settings"
+version = "1.0.0"
+plugin_api = 28
+author = "akinus"
+license = "MIT"
+icon = "settings"
+description = "Niello-specific settings: switch sudo/polkit authentication between Duo Push and password, via the niello-settings CLI."
+tags = ["system", "panel", "utility"]
+dependencies = ["niello-settings"]
+
+[[setting]]
+key = "auth_method"
+type = "select"
+label_key = "settings.auth_method.label"
+description_key = "settings.auth_method.description"
+options = [
+  { value = "duo", label_key = "settings.auth_method.option_duo" },
+  { value = "password", label_key = "settings.auth_method.option_password" },
+]
+default = "duo"
+
+[[service]]
+id = "engine"
+entry = "service.luau"
+
+[[panel]]
+id = "control"
+entry = "control.luau"
+width = 440
+height = 480
+placement = "floating"
+position = "center"
