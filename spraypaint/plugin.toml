@@ -5,7 +5,7 @@ plugin_api = 28
 author = "akinus"
 license = "MIT"
 icon = "paint"
-description = "Recolor the current wallpaper to the active Noctalia theme via the akspraypaint CLI and drop the result into the wallpaper folder. Never applies it — you pick it from the wallpaper panel."
+description = "Recolor the current wallpaper to the active Noctalia theme via the akspraypaint CLI. Never applies it."
 tags = ["wallpaper", "theming", "utility"]
 dependencies = ["akspraypaint", "matugen"]
 

@@ -13,6 +13,24 @@ the wallpaper panel yourself when you want it on screen. If you do apply
 one of its outputs, the service remembers the original source and keeps
 recoloring that — it never recolors a recolor.
 
+## Plugin
+
+`akinus/spraypaint` provides:
+
+- `status` — bar widget: watcher status indicator, click opens the panel
+- `control` — panel UI: install status, automatic-mode toggle, one-shot source override, **Recolor now**, icon recolor, and cache management
+- `watcher` — service: resolves the CLI, watches the palette and the current wallpaper, and runs every recolor
+
+The panel IPC command is `noctalia msg panel-toggle akinus/spraypaint:control`.
+
+## Usage
+
+1. Install the plugin from the Noctalia plugin catalog.
+2. Open the control panel from the bar widget, or run `noctalia msg panel-toggle akinus/spraypaint:control`.
+3. Click **Recheck** to confirm `akspraypaint` is on PATH.
+4. Toggle automatic mode to recolor on every theme change, or click **Recolor now** for a one-shot recolor of the current wallpaper.
+5. Pick the dropped `<name>-spraypaint.<ext>` file from the wallpaper panel yourself when you want it on screen — the plugin never applies it.
+
 ## How it works
 
 - `watcher` — a `[[service]]` entry that starts with the shell. It
