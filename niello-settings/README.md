@@ -13,7 +13,7 @@ edits anything.
 | Field | Value |
 | --- | --- |
 | ID | `akinus/niello-settings` |
-| Entries | Panel: `control`; service: `engine` |
+| Entries | Widget: `status`; panel: `control`; service: `engine` |
 
 ## Requirements
 
@@ -56,7 +56,7 @@ service. The panel also reports the awkward states honestly:
 | Setting | Type | Default | Description |
 | --- | --- | --- | --- |
 | `sudo_method` | `select` | `duo` | The declared preference for privilege escalation, edited in Settings → Plugins → Niello Settings. `none` = passwordless (NOPASSWD sudoers drop-in + polkit rule); `duo` = Duo Push primary with password fallback; `password` = the stock password stack only. When it changes, the engine service applies it through the CLI. |
-| `login_method` | `select` | `password` | The declared preference for greeter login and screen unlock. `none` = autologin (the greeter is skipped at boot); `duo` = Duo Push primary with password fallback; `password` = the stock password stack only. When it changes, the engine service applies it through the CLI. |
+| `login_method` | `select` | `duo` | The declared preference for greeter login and screen unlock. `none` = autologin (the greeter is skipped at boot); `duo` = Duo Push primary with password fallback; `password` = the stock password stack only. When it changes, the engine service applies it through the CLI. |
 
 The service baselines both values at startup and only follows
 changes, so editing a setting while the shell is stopped takes

@@ -142,6 +142,8 @@ local function method_section(group, title_key, status_key)
     children[#children + 1] = ui.label({
       text = prov == "yes"
         and tr("settings.provisioned_yes.label")
+        or prov == "unknown"
+        and tr("settings.provisioned_unknown.label")
         or tr("settings.provisioned_no.label"),
       color = "on_surface_variant",
       fontSize = 12,

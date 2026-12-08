@@ -16,7 +16,7 @@ local M = {}
 M.KEY = {
   sudo_status = "sudo_status", -- string: none | password | duo | not-installed | mixed ("" = unknown)
   login_status = "login_status", -- string: same tokens, for the login setting
-  provisioned = "provisioned", -- string: "yes" | "no" ("" = unknown)
+  provisioned = "provisioned", -- string: "yes" | "no" | "unknown" ("" = not yet read)
   busy = "busy", -- bool: a CLI job is in flight
   cli_path = "cli_path", -- string: resolved niello-settings binary ("" = not found)
   last_error = "last_error", -- string: last failure detail ("" = none)
