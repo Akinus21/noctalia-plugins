@@ -10,7 +10,7 @@
 -- with that directory as the CLI's working directory.
 --
 -- It NEVER applies the wallpaper. The dropped file waits in the
--- wallpaper folder for Gabriel to pick it from the wallpaper panel.
+-- wallpaper folder for Akinus21 to pick it from the wallpaper panel.
 --
 -- The control panel issues jobs through the shared "request" state key;
 -- this service is the only entry that runs the CLI.

@@ -6,7 +6,7 @@
 -- a request the service executes. The panel itself never runs the CLI
 -- for mutations, never starts daemons, and never applies a wallpaper —
 -- recolored files are dropped into the wallpaper folder by the service
--- and Gabriel picks them from the wallpaper panel himself.
+-- and Akinus21 picks them from the wallpaper panel himself.
 --
 -- v5 plugins can READ declared settings via noctalia.getConfig but
 -- cannot write them; the persistent "enable_daemon" default lives in
