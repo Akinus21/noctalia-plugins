@@ -1,0 +1,66 @@
+# This file is auto-generated. Do not edit manually.
+# Do not include it in your commit.
+# Noctalia plugins catalog.
+# Index of every plugin this source ships: the minimum needed to render, search,
+# and compat-check the list. The per-plugin plugin.toml stays authoritative; the
+# host re-reads it on enable. Keep one [[plugin]] row per plugin subdirectory.
+# A [[plugin.release]] row names an older revision for a Noctalia below the tip's
+# plugin_api, so an older release stays installable instead of the plugin vanishing.
+# On every row, updated_at dates the commit that first shipped that row's version.
+
+[[plugin]]
+id = "akinus/spraypaint"
+name = "Spray Paint"
+version = "1.2.2"
+updated_at = 1796583581
+added_at = 1788045242
+author = "akinus"
+license = "MIT"
+icon = "paint"
+description = "Recolor the current wallpaper to the active Noctalia theme via the akspraypaint CLI. Never applies it."
+plugin_api = 28
+tags = ["wallpaper", "theming", "utility"]
+
+[[plugin]]
+id = "akinus/niello-startup-manager"
+name = "Niello Startup Manager"
+version = "2.2.12"
+updated_at = 1796583202
+added_at = 1790204854
+author = "akinus"
+license = "MIT"
+icon = "rocket"
+description = "Manage niri spawn-at-startup entries via a Noctalia panel. Adds, edits, deletes, and toggles startup programs."
+plugin_api = 28
+tags = ["system", "utility"]
+
+[[plugin.release]]
+plugin_api = 14
+version = "2.2.11"
+updated_at = 1790523502
+rev = "6eb5c2389472ff8779d501a6d2c609717cde7fa5"
+
+[[plugin.release]]
+plugin_api = 5
+version = "1.8.0"
+updated_at = 1790302776
+rev = "0b09b837cc04faa3cce053f64ff197af956ecf9c"
+
+[[plugin.release]]
+plugin_api = 3
+version = "1.0.0"
+updated_at = 1790204854
+rev = "f5ed701b34a748b66c3f8c11575a422d13f8e3ee"
+
+[[plugin]]
+id = "akinus/niello-settings"
+name = "Niello Settings"
+version = "1.1.1"
+updated_at = 1796690255
+added_at = 1796677952
+author = "akinus"
+license = "MIT"
+icon = "settings"
+description = "Niello-specific settings: switch sudo/polkit and login/unlock authentication between none, password and Duo Push."
+plugin_api = 28
+tags = ["system", "panel", "utility"]
