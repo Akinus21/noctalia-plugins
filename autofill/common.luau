@@ -6,13 +6,16 @@
 -- module; cross-entry communication goes through noctalia.state under
 -- the keys below (the launcher schedules a clipboard clear, the guard
 -- service executes it on its update() tick — launcher entries have no
--- tick of their own).
+-- tick of their own; the same channel carries the shared 1Password
+-- metadata cache the guard service keeps warm for the launcher).
 
 local M = {}
 
 M.KEY = {
   clip_value = "clip_value", -- string: the value the guard may clear ("" = none pending)
   clip_clear_at = "clip_clear_at", -- number: nowMs() deadline for the clear (0 = none pending)
+  op_items_json = "op_items_json", -- string: JSON array of 1Password item metadata (never secrets)
+  op_items_fetched_ms = "op_items_fetched_ms", -- number: nowMs() when op_items_json was fetched (0 = none)
 }
 
 -- ---------------------------------------------------------------------------
