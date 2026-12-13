@@ -1,0 +1,128 @@
+id = "akinus/autofill"
+name = "Autofill (AF)"
+version = "0.1.0"
+plugin_api = 28
+author = "akinus"
+license = "MIT"
+icon = "key"
+description = "One fuzzy search across 1Password, Linkding bookmarks, and a local snippets vault, behind the /af launcher prefix. Picking a result copies it to the clipboard (auto-cleared), ready to paste."
+tags = ["launcher", "passwords", "bookmarks", "snippets", "utility"]
+
+# ---------------------------------------------------------------------------
+# Plugin-level settings (Settings -> Plugins -> Autofill).
+#
+# SECURITY: no secret is ever a setting. Settings land in plaintext in
+# ~/.local/state/noctalia/settings.toml, so the Linkding token is read at
+# runtime from a 0600 file (see linkding_token_file), and 1Password secrets
+# are fetched from `op` only for the item actually picked.
+# ---------------------------------------------------------------------------
+
+[[setting]]
+key = "enable_op"
+type = "bool"
+label_key = "settings.enable_op.label"
+description_key = "settings.enable_op.description"
+default = true
+
+[[setting]]
+key = "op_path"
+type = "string"
+label_key = "settings.op_path.label"
+description_key = "settings.op_path.description"
+default = "~/.local/bin/op-iron"
+
+[[setting]]
+key = "enable_linkding"
+type = "bool"
+label_key = "settings.enable_linkding.label"
+description_key = "settings.enable_linkding.description"
+default = true
+
+[[setting]]
+key = "linkding_url"
+type = "string"
+label_key = "settings.linkding_url.label"
+description_key = "settings.linkding_url.description"
+default = "https://links.akinus21.com"
+
+[[setting]]
+key = "linkding_token_file"
+type = "string"
+label_key = "settings.linkding_token_file.label"
+description_key = "settings.linkding_token_file.description"
+default = ""
+
+[[setting]]
+key = "enable_snippets"
+type = "bool"
+label_key = "settings.enable_snippets.label"
+description_key = "settings.enable_snippets.description"
+default = true
+
+[[setting]]
+key = "snippets_dir"
+type = "folder"
+label_key = "settings.snippets_dir.label"
+description_key = "settings.snippets_dir.description"
+default = ""
+
+[[setting]]
+key = "helper_path"
+type = "string"
+label_key = "settings.helper_path.label"
+description_key = "settings.helper_path.description"
+default = ""
+
+[[setting]]
+key = "clipboard_clear_seconds"
+type = "int"
+label_key = "settings.clipboard_clear_seconds.label"
+description_key = "settings.clipboard_clear_seconds.description"
+default = 30
+min = 0
+max = 600
+
+[[setting]]
+key = "auto_paste"
+type = "bool"
+label_key = "settings.auto_paste.label"
+description_key = "settings.auto_paste.description"
+default = false
+
+[[setting]]
+key = "auto_paste_delay_ms"
+type = "int"
+label_key = "settings.auto_paste_delay_ms.label"
+description_key = "settings.auto_paste_delay_ms.description"
+default = 350
+min = 0
+max = 2000
+
+[[setting]]
+key = "max_results"
+type = "int"
+label_key = "settings.max_results.label"
+description_key = "settings.max_results.description"
+default = 30
+min = 1
+max = 100
+
+# ---------------------------------------------------------------------------
+# Entries
+# ---------------------------------------------------------------------------
+
+# The /af launcher provider. Deliberately NOT in global search: credentials
+# and personal snippets should only surface behind the explicit prefix.
+[[launcher_provider]]
+id = "af"
+entry = "launcher.luau"
+prefix = "af"
+glyph = "key"
+include_in_global_search = false
+debounce_ms = 150
+
+# Clipboard guard: performs the scheduled clipboard auto-clear the launcher
+# entry cannot time itself (launcher entries have no update() tick).
+[[service]]
+id = "guard"
+entry = "service.luau"

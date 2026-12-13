@@ -1,0 +1,42 @@
+# Autofill (AF) — example configuration.
+#
+# Plugin settings live in ~/.local/state/noctalia/settings.toml under
+# [plugin_settings."akinus/autofill"], or in your Noctalia
+# config.toml. This example shows every key with its default.
+#
+# NO SECRETS APPEAR HERE, BY DESIGN: settings files are plaintext.
+# The Linkding token is read from a separate 0600 file, and
+# 1Password secrets are fetched by `op` at pick time only.
+
+[plugin_settings."akinus/autofill"]
+# Connector toggles
+enable_op = true
+enable_linkding = true
+enable_snippets = true
+
+# 1Password: the op executable. The default is the op-iron wrapper
+# (1Password CLI inside the cli distrobox).
+op_path = "~/.local/bin/op-iron"
+
+# Linkding: base URL, and the token FILE (contents: the token only).
+# Empty token file path = <plugin data dir>/linkding.token.
+#   install -m 600 /dev/null ~/.local/state/noctalia/.../linkding.token
+#   # then paste the token into that file — never into a settings file
+linkding_url = "https://links.example.com"
+linkding_token_file = ""
+
+# Snippets: the designated snippets notebook inside your notes repo
+# clone — the folder holding snippets.toml / snippets.json.
+snippets_dir = "~/Notes/Snippets"
+
+# af-helper (Rust companion) parses/lints snippets.toml.
+# Empty = find af-helper on PATH.
+helper_path = ""
+
+# Clipboard: overwrite a picked value after this many seconds
+# (0 disables). Auto-paste is experimental and off by default.
+clipboard_clear_seconds = 30
+auto_paste = false
+auto_paste_delay_ms = 350
+
+max_results = 30
