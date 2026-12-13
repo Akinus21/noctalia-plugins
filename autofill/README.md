@@ -15,7 +15,7 @@ the top-level README of this project. Not yet installed anywhere.
 
 | Source | Search | Pick delivers | Notes |
 | --- | --- | --- | --- |
-| 1Password (`op:`) | `op item list` metadata only (title, username, URL), cached ≤ 5 min (memory + a shared copy the guard service keeps warm) | The item's password (or one-time code when it has no password) | The secret is fetched **only for the picked item, at pick time** — Iron's autofill rules. A locked vault fails closed with an unlock row. The guard service refreshes the metadata cache before it expires (one list call per cache lifetime, long backoff while locked), so the first search of a session usually makes no `op` call of its own. |
+| 1Password (`op:`) | `op item list` metadata only (title, username, URL), cached ≤ 5 min in memory | The item's password (or one-time code when it has no password) | The secret is fetched **only for the picked item, at pick time** — Iron's autofill rules. A locked vault fails closed with an unlock row. |
 | Linkding (`ld:`) | Server-side search via the REST API | The bookmark's URL | Token read from a 0600 file at runtime, never from settings. |
 | Snippets (`snip:`) | Local `snippets.toml` / `snippets.json` in the configured notebook folder | The snippet text | Non-secret items only (email, phone, boilerplate). Passwords never live here. |
 
@@ -65,11 +65,7 @@ Tip: bind a key to land directly in AF search, e.g. in Niri:
 - No secret is ever a plugin setting (settings files are plaintext).
 - 1Password listing is metadata-only; one secret per pick, fetched
   fresh, dropped after the clipboard write; nothing secret is
-  written to disk or logged by this plugin. The cross-entry cache
-  the guard service keeps warm holds that same metadata (title,
-  username, URL) as JSON in the shell's in-memory state channel —
-  never on disk, and it can never contain a secret, because the
-  list path never sees one.
+  written to disk or logged by this plugin.
 - The snippets vault holds non-secret text only — it syncs through
   a git repo, so treat everything in it as shareable-with-yourself.
 - `/af` is deliberately **not** in the launcher's global search:
@@ -80,7 +76,7 @@ Tip: bind a key to land directly in AF search, e.g. in Niri:
 ```
 plugin.toml          manifest: settings + [[launcher_provider]] + [[service]]
 launcher.luau        the /af provider: unified onQuery / onActivate
-service.luau         clipboard guard (auto-clear timer) + 1Password cache warmer
+service.luau         clipboard guard (auto-clear timer)
 common.luau          config, token file, clipboard insertion
 core.luau            pure merge/rank + result-id routing (unit-tested)
 connectors/op.luau        1Password via op (metadata cache, fetch-on-pick)

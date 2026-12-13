@@ -121,11 +121,8 @@ glyph = "key"
 include_in_global_search = false
 debounce_ms = 150
 
-# Guard service: performs the scheduled clipboard auto-clear the launcher
-# entry cannot time itself (launcher entries have no update() tick), and
-# keeps the shared 1Password metadata cache warm so the first /af search
-# of a session usually makes no fresh `op` call (metadata only, one list
-# call per cache lifetime, long backoff while the vault is locked).
+# Clipboard guard: performs the scheduled clipboard auto-clear the launcher
+# entry cannot time itself (launcher entries have no update() tick).
 [[service]]
 id = "guard"
 entry = "service.luau"
