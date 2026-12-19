@@ -5,8 +5,8 @@ plugin_api = 28
 author = "akinus"
 license = "MIT"
 icon = "monitor"
-description = "Full niri display control from Noctalia: enable/disable outputs, set mode, custom modes and modelines, scale, transform, position (with left/right swap), and VRR including on-demand. Every change is applied live through niri IPC and persisted into the niri config by the displays-helper companion."
-tags = ["system", "panel", "utility", "niri", "display"]
+description = "Every niri display option in Noctalia: mode, scale, transform, position, VRR — live and saved to the config."
+tags = ["system", "panel", "utility", "niri", "hardware"]
 dependencies = []
 
 # ---------------------------------------------------------------------------
