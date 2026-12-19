@@ -1,0 +1,1 @@
+{"settings":{"helper_path":{"description":"Path to the displays-helper binary. Leave empty to find displays-helper on PATH (Homebrew and ~/.local/bin are probed too, since the shell session PATH often lacks them).","label":"Helper path"},"show_label":{"description":"Show the number of enabled outputs as text next to the bar widget icon.","label":"Show label"}}}

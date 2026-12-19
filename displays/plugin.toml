@@ -1,0 +1,55 @@
+id = "akinus/displays"
+name = "Displays"
+version = "0.1.0"
+plugin_api = 28
+author = "akinus"
+license = "MIT"
+icon = "monitor"
+description = "Full niri display control from Noctalia: enable/disable outputs, set mode, custom modes and modelines, scale, transform, position (with left/right swap), and VRR including on-demand. Every change is applied live through niri IPC and persisted into the niri config by the displays-helper companion."
+tags = ["system", "panel", "utility", "niri", "display"]
+dependencies = []
+
+# ---------------------------------------------------------------------------
+# Plugin-level settings (Settings -> Plugins -> Displays).
+# ---------------------------------------------------------------------------
+
+[[setting]]
+key = "helper_path"
+type = "string"
+label_key = "settings.helper_path.label"
+description_key = "settings.helper_path.description"
+default = ""
+
+# ---------------------------------------------------------------------------
+# Entries
+# ---------------------------------------------------------------------------
+
+# Bar widget: monitor glyph + enabled-output count; left click (and the
+# script's onClick fallback) opens the control panel.
+[[widget]]
+id = "status"
+entry = "widget.luau"
+
+[[widget.setting]]
+key = "show_label"
+type = "bool"
+label_key = "settings.show_label.label"
+default = true
+
+[widget.actions]
+left = "panel-toggle akinus/displays:control"
+
+# Engine service: the only entry that runs displays-helper. It reads
+# the live outputs and executes the panel's apply requests serially.
+[[service]]
+id = "engine"
+entry = "service.luau"
+
+# Control panel: one card per output with every niri output option.
+[[panel]]
+id = "control"
+entry = "panel.luau"
+width = 560
+height = 900
+placement = "floating"
+position = "center"

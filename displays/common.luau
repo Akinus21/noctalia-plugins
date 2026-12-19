@@ -1,0 +1,128 @@
+--!nonstrict
+-- Displays: helpers shared by the engine service and the control
+-- panel.
+--
+-- Each entry runs in its own Luau VM and gets its own copy of this
+-- module; cross-entry communication goes through noctalia.state under
+-- the keys below (the panel issues requests, the service executes
+-- them — exactly one writer runs the helper).
+--
+-- noctalia.runSync does not exist in the v5 runtime: every subprocess
+-- here uses runAsync, and helper resolution is asynchronous with a
+-- caller queue.
+
+local M = {}
+
+M.KEY = {
+  outputs_json = "outputs_json", -- string: raw `displays-helper outputs` JSON ("" = not read yet)
+  busy = "busy", -- bool: a helper job is in flight
+  helper_path = "helper_path_state", -- string: resolved displays-helper binary ("" = not found)
+  last_error = "last_error", -- string: last failure detail ("" = none)
+  status = "status_message", -- string: human-readable last event
+  request = "request", -- table { seq, kind, ... }: panel -> service
+}
+
+-- ---------------------------------------------------------------------------
+-- Config
+-- ---------------------------------------------------------------------------
+
+local DEFAULTS = {
+  helper_path = "",
+}
+
+-- Reads a declared plugin setting, falling back to the manifest
+-- default when the host returns nil.
+function M.cfg(key)
+  local v = noctalia.getConfig(key)
+  if v == nil then
+    return DEFAULTS[key]
+  end
+  return v
+end
+
+-- ---------------------------------------------------------------------------
+-- Small utilities
+-- ---------------------------------------------------------------------------
+
+function M.trim(s)
+  if type(s) ~= "string" then
+    return ""
+  end
+  return (s:gsub("^%s+", ""):gsub("%s+$", ""))
+end
+
+-- ---------------------------------------------------------------------------
+-- Helper resolution
+-- ---------------------------------------------------------------------------
+
+local helper_path = nil -- nil = unresolved, false = not found, string = path
+local helper_queue = {}
+
+local function flush_queue()
+  local q = helper_queue
+  helper_queue = {}
+  for _, cb in ipairs(q) do
+    cb(helper_path or nil)
+  end
+end
+
+-- Calls cb(path) with the resolved displays-helper binary, or cb(nil)
+-- when it is not installed. Resolution order: the helper_path setting,
+-- then a PATH lookup that also probes the prefixes a Noctalia session
+-- PATH commonly lacks (Homebrew, ~/.local/bin).
+function M.with_helper(cb)
+  local configured = M.cfg("helper_path")
+  if type(configured) == "string" and configured ~= "" then
+    cb(noctalia.expandPath(configured))
+    return
+  end
+  if helper_path ~= nil then
+    cb(helper_path or nil)
+    return
+  end
+  table.insert(helper_queue, cb)
+  if #helper_queue > 1 then
+    return -- resolution already in flight
+  end
+  noctalia.runAsync({
+    "sh", "-c",
+    "command -v displays-helper 2>/dev/null || for d in /home/linuxbrew/.linuxbrew/bin \"$HOME/.local/bin\" /usr/local/bin; do if [ -x \"$d/displays-helper\" ]; then echo \"$d/displays-helper\"; break; fi; done",
+  }, function(result)
+    local found = nil
+    if result ~= nil and result.stdout ~= nil then
+      local p = M.trim(result.stdout)
+      if p ~= "" then
+        found = p
+      end
+    end
+    helper_path = found or false
+    noctalia.state.set(M.KEY.helper_path, found or "")
+    flush_queue()
+  end)
+end
+
+-- Forget the cached resolution (panel "Recheck"). The next with_helper
+-- re-probes and overwrites the published helper_path state.
+function M.reset_helper()
+  helper_path = nil
+end
+
+-- ---------------------------------------------------------------------------
+-- Helper jobs (argv form throughout)
+-- ---------------------------------------------------------------------------
+
+function M.run_outputs(helper, done)
+  noctalia.runAsync({ helper, "outputs" }, done)
+end
+
+-- tail is the argument list after "apply", e.g.
+-- { "DP-5", "mode", "1920x1080@60.000" }.
+function M.run_apply(helper, tail, done)
+  local argv = { helper, "apply" }
+  for _, a in ipairs(tail) do
+    table.insert(argv, a)
+  end
+  noctalia.runAsync(argv, done)
+end
+
+return M
