@@ -77,3 +77,16 @@ icon = "key"
 description = "One fuzzy search across 1Password, Linkding bookmarks, and a local snippets vault, behind the /af launcher prefix. Picking a result copies it to the clipboard (auto-cleared), ready to paste."
 plugin_api = 28
 tags = ["launcher", "passwords", "bookmarks", "snippets", "utility"]
+
+[[plugin]]
+id = "akinus/displays"
+name = "Displays"
+version = "0.1.0"
+updated_at = 1797642447
+added_at = 1797642447
+author = "akinus"
+license = "MIT"
+icon = "monitor"
+description = "Full niri display control from Noctalia: enable/disable outputs, set mode, custom modes and modelines, scale, transform, position (with left/right swap), and VRR including on-demand. Every change is applied live through niri IPC and persisted into the niri config by the displays-helper companion."
+plugin_api = 28
+tags = ["system", "panel", "utility", "niri", "display"]
