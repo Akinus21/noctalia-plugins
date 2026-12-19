@@ -468,6 +468,7 @@ local function advanced_section(conn, out)
       ui.input({
         value = f_pos_x,
         placeholder = "x",
+        flexGrow = 1,
         onChange = function(val)
           f_pos_x = val
         end,
@@ -475,6 +476,7 @@ local function advanced_section(conn, out)
       ui.input({
         value = f_pos_y,
         placeholder = "y",
+        flexGrow = 1,
         onChange = function(val)
           f_pos_y = val
         end,
@@ -675,14 +677,11 @@ end
 -- ---------------------------------------------------------------------------
 
 function render()
-  local children = {
-    ui.label({ text = "Displays", fontWeight = "bold", fontSize = 16 }),
-    helper_row(),
-  }
+  local body = {}
 
   local outs = outputs()
   if outs == nil then
-    table.insert(children, ui.label({
+    table.insert(body, ui.label({
       text = helper_found() and "Reading outputs…" or "Outputs unavailable.",
       color = "on_surface_variant",
       fontSize = 12,
@@ -702,15 +701,11 @@ function render()
     end
     for _, conn in ipairs(names) do
       local nb = neighbour[conn] or {}
-      table.insert(children, output_card(conn, outs[conn], nb.left, nb.right))
+      table.insert(body, output_card(conn, outs[conn], nb.left, nb.right))
     end
   end
 
-  local sr = status_row()
-  if sr ~= nil then
-    table.insert(children, sr)
-  end
-  table.insert(children, ui.label({
+  table.insert(body, ui.label({
     text = "Changes apply live through niri and are saved to the niri config (matched by make/model/serial), so they survive a restart. Modeline is the one exception: it applies live only.",
     color = "on_surface_variant",
     fontSize = 11,
@@ -718,10 +713,25 @@ function render()
     maxWidth = 480,
   }))
 
-  panel.render(ui.scroll({
+  local children = {
+    ui.label({ text = "Displays", fontWeight = "bold", fontSize = 16 }),
+    helper_row(),
+    ui.scroll({
+      flexGrow = 1,
+      gap = 12,
+      stickToBottom = false,
+    }, body),
+  }
+  local sr = status_row()
+  if sr ~= nil then
+    table.insert(children, sr)
+  end
+
+  panel.render(ui.column({
+    width = "fill",
+    height = "fill",
     padding = 20,
     gap = 16,
-    stickToBottom = false,
   }, children))
 end
 
