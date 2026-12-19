@@ -7,7 +7,9 @@
 -- displays-helper (live niri IPC + config persistence). The panel
 -- itself never runs the helper.
 --
--- One card per output with every option niri controls: enable/disable,
+-- One card per output (shown one at a time via output tabs,
+-- with Modes and Settings views so the panel always fits its frame),
+-- with every option niri controls: enable/disable,
 -- mode (plus custom mode and modeline), scale, transform, position
 -- (with left/right swap against the neighbouring output), and VRR
 -- including on-demand.
@@ -17,6 +19,8 @@ local KEY = common.KEY
 
 -- Panel-local state.
 local is_open = false
+local selected_conn = nil -- output whose card is shown
+local card_view = "modes" -- per-card view: "modes" | "settings"
 local edit_connector = nil -- connector whose advanced editor is open
 local f_custom_mode = ""
 local f_modeline = ""
@@ -588,15 +592,40 @@ local function output_card(conn, out, left_name, right_name)
     wrap = true,
   }))
 
-  table.insert(children, mode_section(conn, out, current_str))
-  table.insert(children, scale_section(conn, out))
-  table.insert(children, transform_section(conn, out))
-  table.insert(children, position_section(conn, out, left_name, right_name))
-  local vrr = vrr_section(conn, out)
-  if vrr ~= nil then
-    table.insert(children, vrr)
+  table.insert(children, ui.row({ gap = 6 }, {
+    ui.button({
+      text = "Modes",
+      variant = card_view == "modes" and "primary" or "outline",
+      controlSize = "sm",
+      onClick = function()
+        card_view = "modes"
+        render()
+      end,
+    }),
+    ui.button({
+      text = "Settings",
+      variant = card_view == "settings" and "primary" or "outline",
+      controlSize = "sm",
+      onClick = function()
+        card_view = "settings"
+        render()
+      end,
+    }),
+  }))
+  if card_view == "modes" then
+    table.insert(children, mode_section(conn, out, current_str))
+  elseif edit_connector == conn then
+    table.insert(children, advanced_section(conn, out))
+  else
+    table.insert(children, scale_section(conn, out))
+    table.insert(children, transform_section(conn, out))
+    table.insert(children, position_section(conn, out, left_name, right_name))
+    local vrr = vrr_section(conn, out)
+    if vrr ~= nil then
+      table.insert(children, vrr)
+    end
+    table.insert(children, advanced_section(conn, out))
   end
-  table.insert(children, advanced_section(conn, out))
 
   return ui.column({
     gap = 10,
@@ -677,11 +706,14 @@ end
 -- ---------------------------------------------------------------------------
 
 function render()
-  local body = {}
+  local children = {
+    ui.label({ text = "Displays", fontWeight = "bold", fontSize = 16 }),
+    helper_row(),
+  }
 
   local outs = outputs()
   if outs == nil then
-    table.insert(body, ui.label({
+    table.insert(children, ui.label({
       text = helper_found() and "Reading outputs…" or "Outputs unavailable.",
       color = "on_surface_variant",
       fontSize = 12,
@@ -699,39 +731,40 @@ function render()
     for i, n in ipairs(enabled_order) do
       neighbour[n] = { left = enabled_order[i - 1], right = enabled_order[i + 1] }
     end
-    for _, conn in ipairs(names) do
-      local nb = neighbour[conn] or {}
-      table.insert(body, output_card(conn, outs[conn], nb.left, nb.right))
+
+    if selected_conn == nil or outs[selected_conn] == nil then
+      selected_conn = enabled_order[1] or names[1]
     end
+
+    local tabs = {}
+    for _, n in ipairs(names) do
+      local conn = n
+      table.insert(tabs, ui.button({
+        text = conn,
+        variant = conn == selected_conn and "primary" or "outline",
+        controlSize = "sm",
+        onClick = function()
+          selected_conn = conn
+          card_view = "modes"
+          edit_connector = nil
+          render()
+        end,
+      }))
+    end
+    table.insert(children, ui.row({ gap = 6 }, tabs))
+
+    local nb = neighbour[selected_conn] or {}
+    table.insert(children, output_card(selected_conn, outs[selected_conn], nb.left, nb.right))
   end
 
-  table.insert(body, ui.label({
-    text = "Changes apply live through niri and are saved to the niri config (matched by make/model/serial), so they survive a restart. Modeline is the one exception: it applies live only.",
-    color = "on_surface_variant",
-    fontSize = 11,
-    wrap = true,
-    maxWidth = 480,
-  }))
-
-  local children = {
-    ui.label({ text = "Displays", fontWeight = "bold", fontSize = 16 }),
-    helper_row(),
-    ui.scroll({
-      flexGrow = 1,
-      gap = 12,
-      stickToBottom = false,
-    }, body),
-  }
   local sr = status_row()
   if sr ~= nil then
     table.insert(children, sr)
   end
 
   panel.render(ui.column({
-    width = "fill",
-    height = "fill",
     padding = 20,
-    gap = 16,
+    gap = 12,
   }, children))
 end
 
@@ -752,6 +785,9 @@ end
 
 function onOpen(_context)
   is_open = true
+  selected_conn = nil
+  card_view = "modes"
+  edit_connector = nil
   issue("refresh")
   render()
 end
