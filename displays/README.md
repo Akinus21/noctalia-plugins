@@ -31,7 +31,11 @@ control panel, which can also be toggled directly:
 noctalia msg panel-toggle akinus/displays:control
 ```
 
-The panel shows one card per output with every control niri offers:
+The panel shows one output at a time (a tab per output), and each
+output card splits its controls into Modes and Settings views.
+Noctalia panels do not clip overflowing content, so the layout is
+deliberately sized to always fit inside the panel frame. Between
+the two views the card carries every control niri offers:
 
 | Option | Live (niri IPC) | Persisted (config) |
 | --- | --- | --- |
