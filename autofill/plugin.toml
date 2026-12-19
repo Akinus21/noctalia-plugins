@@ -5,8 +5,9 @@ plugin_api = 28
 author = "akinus"
 license = "MIT"
 icon = "key"
-description = "One fuzzy search across 1Password, Linkding bookmarks, and a local snippets vault, behind the /af launcher prefix. Picking a result copies it to the clipboard (auto-cleared), ready to paste."
-tags = ["launcher", "passwords", "bookmarks", "snippets", "utility"]
+description = "One fuzzy search across 1Password, Linkding bookmarks, and a local snippets vault, behind the /af launcher prefix."
+tags = ["launcher", "privacy", "utility"]
+dependencies = []
 
 # ---------------------------------------------------------------------------
 # Plugin-level settings (Settings -> Plugins -> Autofill).

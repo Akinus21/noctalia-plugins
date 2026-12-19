@@ -8,10 +8,16 @@ every enabled source merge into a single ranked list as you type.
 Pick one and its value is copied to the clipboard, ready to paste
 (Ctrl+V). There are no per-connector sub-prompts.
 
-Status: **v0.1.0 scaffold** — see "What works / what is stubbed" in
-the top-level README of this project. Not yet installed anywhere.
+## Plugin
 
-## Sources
+- Manifest id: `akinus/autofill`
+- `af` — launcher provider entry (`launcher.luau`), bound to the `/af`
+  prefix and deliberately kept out of the launcher's global search.
+- `guard` — service entry (`service.luau`), the clipboard guard that
+  performs the scheduled clipboard auto-clear the launcher entry
+  cannot time itself.
+
+## Usage
 
 | Source | Search | Pick delivers | Notes |
 | --- | --- | --- | --- |
@@ -19,15 +25,13 @@ the top-level README of this project. Not yet installed anywhere.
 | Linkding (`ld:`) | Server-side search via the REST API | The bookmark's URL | Token read from a 0600 file at runtime, never from settings. |
 | Snippets (`snip:`) | Local `snippets.toml` / `snippets.json` in the configured notebook folder | The snippet text | Non-secret items only (email, phone, boilerplate). Passwords never live here. |
 
-## Insertion
-
 Noctalia cannot type into other applications; the proven path (the
 Bitwarden/rbw launcher plugin does the same) is **clipboard +
 paste**:
 
 1. Pick a result → value is copied → launcher closes → focus returns
    to your app → you press Ctrl+V.
-2. A guard service **auto-clears the clipboard** after
+2. The `guard` service **auto-clears the clipboard** after
    `clipboard_clear_seconds` (default 30) — but only if the
    clipboard still holds exactly the picked value; anything you
    copied since is left alone. Clipboard *history* managers may
@@ -59,6 +63,27 @@ Tip: bind a key to land directly in AF search, e.g. in Niri:
 4. Optionally copy `config.example.toml`'s values into your
    Noctalia config; every key also appears under
    Settings → Plugins → Autofill.
+
+## Settings
+
+Every setting lives under Settings → Plugins → Autofill (the same
+keys are in `config.example.toml`):
+
+- `enable_op`, `op_path` — 1Password source on/off, and the `op`
+  executable to call.
+- `enable_linkding`, `linkding_url`, `linkding_token_file` —
+  Linkding source on/off, its base URL, and the 0600 token file.
+- `enable_snippets`, `snippets_dir` — snippets vault on/off and the
+  notebook folder that holds it.
+- `helper_path` — optional explicit path to the af-helper companion
+  (empty = find it on PATH).
+- `clipboard_clear_seconds` — delay before the `guard` service
+  auto-clears a picked value from the clipboard (0 disables).
+- `auto_paste`, `auto_paste_delay_ms` — the experimental ydotool
+  paste described under Usage.
+- `max_results` — cap on the merged result list.
+
+No secret is ever a setting; see the security rules below.
 
 ## Security rules (enforced by design)
 
