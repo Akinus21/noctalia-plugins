@@ -81,15 +81,21 @@ tags = ["launcher", "privacy", "utility"]
 [[plugin]]
 id = "akinus/displays"
 name = "Displays"
-version = "0.1.2"
-updated_at = 1797643706
+version = "0.2.0"
+updated_at = 1797981655
 added_at = 1797642447
 author = "akinus"
 license = "MIT"
 icon = "monitor"
-description = "Every niri display option in Noctalia: mode, scale, transform, position, VRR — live and saved to the config."
-plugin_api = 28
+description = "Every niri display option in Noctalia: mode, scale, transform, position, VRR — live, saved, plus identify and arrange."
+plugin_api = 40
 tags = ["system", "panel", "utility", "niri", "hardware"]
+
+[[plugin.release]]
+plugin_api = 28
+version = "0.1.2"
+updated_at = 1797643706
+rev = "d73ece851561807231c04df7f6893518949df493"
 
 [[plugin]]
 id = "akinus/niello-handheld"
