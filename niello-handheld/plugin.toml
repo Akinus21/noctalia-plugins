@@ -1,0 +1,51 @@
+id = "akinus/niello-handheld"
+name = "Niello Handheld"
+version = "0.1.0"
+plugin_api = 28
+author = "akinus"
+license = "GPL-3.0-or-later"
+icon = "gamepad-2"
+description = "Gamepad-first shell surfaces for Niello Handheld: launcher, quick settings, PIN unlock. Backend is the Tongs daemon."
+tags = ["system", "panel", "handheld"]
+dependencies = ["tongs"]
+
+[[widget]]
+id = "status"
+entry = "status.luau"
+
+[[widget.setting]]
+key = "show_label"
+type = "bool"
+label_key = "settings.show_label.label"
+default = true
+
+[widget.actions]
+left = "panel-toggle akinus/niello-handheld:quick"
+
+[[service]]
+id = "engine"
+entry = "service.luau"
+
+[[panel]]
+id = "launcher"
+entry = "launcher.luau"
+width = 1100
+height = 700
+placement = "floating"
+position = "center"
+
+[[panel]]
+id = "quick"
+entry = "quick.luau"
+width = 520
+height = 640
+placement = "floating"
+position = "center"
+
+[[panel]]
+id = "pin"
+entry = "pin.luau"
+width = 360
+height = 520
+placement = "floating"
+position = "center"
