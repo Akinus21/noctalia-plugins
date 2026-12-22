@@ -90,3 +90,16 @@ icon = "monitor"
 description = "Every niri display option in Noctalia: mode, scale, transform, position, VRR — live and saved to the config."
 plugin_api = 28
 tags = ["system", "panel", "utility", "niri", "hardware"]
+
+[[plugin]]
+id = "akinus/niello-handheld"
+name = "Niello Handheld"
+version = "0.1.0"
+updated_at = 1797971084
+added_at = 1797971084
+author = "akinus"
+license = "GPL-3.0-or-later"
+icon = "gamepad-2"
+description = "Gamepad-first shell surfaces for Niello Handheld: launcher, quick settings, PIN unlock. Backend is the Tongs daemon."
+plugin_api = 28
+tags = ["system", "panel", "handheld"]
