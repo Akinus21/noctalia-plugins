@@ -421,5 +421,71 @@ class WidgetActionsTests(unittest.TestCase):
         self.assertIn("actions", validate_plugins.ENTRY_FIELDS["widget"])
 
 
+class LayerEntryTests(unittest.TestCase):
+    def validate_layer(self, entry: dict, plugin_api: object = 40) -> list[str]:
+        validator = validate_plugins.Validator(Path("/repo"))
+        validator.validate_layer_fields(
+            Path("/repo/example/plugin.toml"),
+            "layer[0]",
+            entry,
+            plugin_api,
+        )
+        return validator.errors
+
+    def test_accepts_minimal_entry(self) -> None:
+        self.assertEqual(self.validate_layer({"id": "identify", "entry": "identify.luau"}), [])
+
+    def test_accepts_full_entry(self) -> None:
+        entry = {
+            "id": "identify",
+            "entry": "identify.luau",
+            "layer": "overlay",
+            "anchors": ["top", "bottom", "left", "right"],
+            "width": 0,
+            "height": 0,
+            "margins": {"top": 4, "left": 8},
+            "exclusive_zone": -1,
+            "keyboard": "none",
+            "click_through": False,
+            "output": "all",
+            "visible": False,
+        }
+        self.assertEqual(self.validate_layer(entry), [])
+
+    def test_requires_plugin_api_36(self) -> None:
+        errors = self.validate_layer({"id": "x", "entry": "x.luau"}, plugin_api=35)
+        self.assertTrue(any("plugin_api >= 36" in error for error in errors))
+
+    def test_rejects_unknown_shell(self) -> None:
+        self.assertNotEqual(self.validate_layer({"layer": "above"}), [])
+
+    def test_rejects_unknown_keyboard(self) -> None:
+        self.assertNotEqual(self.validate_layer({"keyboard": "always"}), [])
+
+    def test_rejects_bad_anchors(self) -> None:
+        self.assertNotEqual(self.validate_layer({"anchors": ["middle"]}), [])
+        self.assertNotEqual(self.validate_layer({"anchors": ["top", "top"]}), [])
+        self.assertNotEqual(self.validate_layer({"anchors": "top"}), [])
+
+    def test_rejects_bad_exclusive_zone(self) -> None:
+        self.assertNotEqual(self.validate_layer({"exclusive_zone": -2}), [])
+        self.assertNotEqual(self.validate_layer({"exclusive_zone": True}), [])
+        self.assertEqual(self.validate_layer({"exclusive_zone": "auto"}), [])
+
+    def test_rejects_bad_dimensions_and_margins(self) -> None:
+        self.assertNotEqual(self.validate_layer({"width": 65537}), [])
+        self.assertNotEqual(self.validate_layer({"height": -1}), [])
+        self.assertNotEqual(self.validate_layer({"margins": {"middle": 4}}), [])
+        self.assertNotEqual(self.validate_layer({"margins": {"top": "4"}}), [])
+
+    def test_rejects_non_bool_flags(self) -> None:
+        self.assertNotEqual(self.validate_layer({"click_through": "yes"}), [])
+        self.assertNotEqual(self.validate_layer({"visible": 1}), [])
+
+    def test_layer_is_a_known_entry_type(self) -> None:
+        self.assertIn("layer", validate_plugins.ENTRY_TYPES)
+        self.assertIn("exclusive_zone", validate_plugins.ENTRY_FIELDS["layer"])
+
+
 if __name__ == "__main__":
     unittest.main()

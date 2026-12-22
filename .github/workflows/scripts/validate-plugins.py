@@ -108,7 +108,7 @@ ROOT_STRING_FIELDS = (
     "description",
 )
 ROOT_ARRAY_FIELDS = ("dependencies", "tags")
-ENTRY_TYPES = ("widget", "panel", "shortcut", "desktop_widget", "launcher_provider", "service")
+ENTRY_TYPES = ("widget", "panel", "shortcut", "desktop_widget", "launcher_provider", "service", "layer")
 SETTING_OWNER_TYPES = ("widget", "panel", "desktop_widget", "launcher_provider")
 SETTING_TYPES = {
     "string",
@@ -125,6 +125,10 @@ SETTING_TYPES = {
 }
 PANEL_PLACEMENTS = {"attached", "floating"}
 PANEL_KEYBOARD_FOCUS = {"on_demand", "exclusive", "none"}
+LAYER_SHELLS = {"background", "bottom", "top", "overlay"}
+LAYER_KEYBOARD = {"none", "on_demand", "exclusive"}
+LAYER_ANCHORS = {"top", "bottom", "left", "right"}
+LAYER_MARGIN_SIDES = {"top", "right", "bottom", "left"}
 WIDGET_GESTURES = {
     "left",
     "right",
@@ -172,6 +176,19 @@ ENTRY_FIELDS = {
     },
     "desktop_widget": BASE_ENTRY_FIELDS | {"setting"},
     "service": BASE_ENTRY_FIELDS,
+    "layer": BASE_ENTRY_FIELDS
+    | {
+        "layer",
+        "anchors",
+        "width",
+        "height",
+        "margins",
+        "exclusive_zone",
+        "keyboard",
+        "click_through",
+        "output",
+        "visible",
+    },
     "shortcut": BASE_ENTRY_FIELDS,
     "launcher_provider": BASE_ENTRY_FIELDS
     | {"prefix", "glyph", "include_in_global_search", "debounce_ms", "setting", "category"},
@@ -803,6 +820,76 @@ class Validator:
                     manifest_path, context, "capture_keys must be an array of key chord strings"
                 )
 
+    def validate_layer_fields(
+        self,
+        manifest_path: Path,
+        context: str,
+        entry: dict[str, Any],
+        plugin_api: Any,
+    ) -> None:
+        # Mirrors the shell's layer-entry rules (plugin_api >= 36):
+        # value sets and ranges follow the manifest documentation for
+        # [[layer]] entries.
+        if not is_int(plugin_api) or plugin_api < 36:
+            self.add_context_error(manifest_path, context, "layer entries require plugin_api >= 36")
+
+        if "layer" in entry:
+            shell = entry["layer"]
+            if not is_non_empty_string(shell):
+                self.add_context_error(manifest_path, context, "layer must be a non-empty string")
+            elif shell not in LAYER_SHELLS:
+                valid = ", ".join(sorted(LAYER_SHELLS))
+                self.add_context_error(manifest_path, context, f"layer must be one of: {valid}")
+
+        if "anchors" in entry:
+            anchors = entry["anchors"]
+            if not isinstance(anchors, list) or not all(
+                is_non_empty_string(anchor) for anchor in anchors
+            ):
+                self.add_context_error(manifest_path, context, "anchors must be an array of strings")
+            elif any(anchor not in LAYER_ANCHORS for anchor in anchors):
+                valid = ", ".join(sorted(LAYER_ANCHORS))
+                self.add_context_error(manifest_path, context, f"anchors must be a subset of: {valid}")
+            elif len(set(anchors)) != len(anchors):
+                self.add_context_error(manifest_path, context, "anchors must not repeat a side")
+
+        for field in ("width", "height"):
+            if field in entry and (not is_int(entry[field]) or not 0 <= entry[field] <= 65536):
+                self.add_context_error(manifest_path, context, f"{field} must be an integer from 0 to 65536")
+
+        if "margins" in entry:
+            margins = entry["margins"]
+            if not isinstance(margins, dict):
+                self.add_context_error(manifest_path, context, "margins must be a table")
+            else:
+                for side, value in margins.items():
+                    if side not in LAYER_MARGIN_SIDES:
+                        self.add_context_error(manifest_path, context, f"margins has unknown side '{side}'")
+                    elif not is_int(value):
+                        self.add_context_error(manifest_path, context, f"margins.{side} must be an integer")
+
+        if "exclusive_zone" in entry:
+            zone = entry["exclusive_zone"]
+            if zone != "auto" and (not is_int(zone) or zone < -1):
+                self.add_context_error(
+                    manifest_path, context, 'exclusive_zone must be "auto" or an integer >= -1'
+                )
+
+        if "keyboard" in entry:
+            keyboard = entry["keyboard"]
+            if not is_non_empty_string(keyboard):
+                self.add_context_error(manifest_path, context, "keyboard must be a non-empty string")
+            elif keyboard not in LAYER_KEYBOARD:
+                valid = ", ".join(sorted(LAYER_KEYBOARD))
+                self.add_context_error(manifest_path, context, f"keyboard must be one of: {valid}")
+
+        for field in ("click_through", "visible"):
+            if field in entry and not isinstance(entry[field], bool):
+                self.add_context_error(manifest_path, context, f"{field} must be a bool")
+
+        if "output" in entry and not is_non_empty_string(entry["output"]):
+            self.add_context_error(manifest_path, context, "output must be a non-empty string")
+
     def validate_widget_fields(
         self,
         manifest_path: Path,
@@ -890,6 +977,9 @@ class Validator:
                 if entry_type == "panel":
                     self.validate_panel_fields(manifest_path, context, entry, manifest.get("plugin_api"))
 
+                if entry_type == "layer":
+                    self.validate_layer_fields(manifest_path, context, entry, manifest.get("plugin_api"))
+
                 if entry_type == "widget":
                     self.validate_widget_fields(manifest_path, context, entry, manifest.get("plugin_api"))
 
@@ -905,7 +995,7 @@ class Validator:
         if entry_count == 0:
             self.add_error(
                 manifest_path,
-                "must define at least one entry: widget, panel, shortcut, desktop_widget, launcher_provider, or service",
+                "must define at least one entry: widget, panel, shortcut, desktop_widget, launcher_provider, service, or layer",
             )
 
     def validate_default(
