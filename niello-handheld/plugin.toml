@@ -6,7 +6,7 @@ author = "akinus"
 license = "GPL-3.0-or-later"
 icon = "gamepad-2"
 description = "Gamepad-first shell surfaces for Niello Handheld: launcher, quick settings, PIN unlock. Backend is the Tongs daemon."
-tags = ["system", "panel", "handheld"]
+tags = ["system", "panel", "gaming", "launcher", "niri"]
 dependencies = ["tongs"]
 
 [[widget]]
