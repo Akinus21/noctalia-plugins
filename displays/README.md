@@ -10,11 +10,14 @@ survives a restart.
 | Field | Value |
 | --- | --- |
 | ID | `akinus/displays` |
-| Entries | Bar widget: `status`; panel: `control`; service: `engine` |
+| Entries | Bar widget: `status`; panel: `control`; service: `engine`; layer: `identify` |
 | Helper | `displays-helper` (Rust, source in `helper/`) |
 
 ## Requirements
 
+- Noctalia with plugin API 40 or newer (v5.4.0+): the identify
+  overlay is a `[[layer]]` entry and the arranger uses
+  `ui.pixelStream`.
 - niri (developed against niri 26.04).
 - `displays-helper` on `PATH` (or pointed to by the `helper_path`
   setting). Build it from `helper/` with `cargo build --release` and
@@ -55,6 +58,24 @@ exception (it has no config key at all).
 
 The swap buttons exchange the logical positions of two adjacent
 outputs, which is the one-click fix for a reversed left/right pair.
+
+Two whole-setup tools sit above the output tabs:
+
+- **Identify** flashes a big number on every screen at once — one
+  full-screen overlay instance per output, numbered in the same
+  order as the panel tabs — so you can tell which physical monitor
+  is which. Click anywhere (or wait about four seconds) to dismiss
+  it.
+- **Arrange** replaces the cards with a Windows-style canvas: one
+  rectangle per enabled output, scaled to the real layout and
+  labelled with its number, connector, and logical size. Drag a
+  rectangle (edges snap to the other displays' edges) and release;
+  the drop applies through the same path as the exact-position
+  fields, live via niri IPC and persisted to the config by serial.
+  The canvas is a `ui.pixelStream` fed by a `displays-helper canvas`
+  companion process, which renders the layout state the panel
+  writes on every pointer move and exits on its own once the view
+  has been closed for a few seconds.
 
 ## Settings
 

@@ -52,6 +52,43 @@ function M.trim(s)
 end
 
 -- ---------------------------------------------------------------------------
+-- Output ordering (shared by the panel tabs and the identify overlay,
+-- so the number on a screen always matches its panel tab)
+-- ---------------------------------------------------------------------------
+
+-- True when niri reports the output enabled: it has a logical
+-- position and a current mode.
+function M.is_enabled(out)
+  return out.logical ~= nil and out.current_mode ~= nil
+end
+
+-- Connectors in display order: enabled outputs by x (then y),
+-- disabled outputs last, ties broken by name.
+function M.sorted_connectors(outs)
+  local names = {}
+  for name in pairs(outs) do
+    table.insert(names, name)
+  end
+  table.sort(names, function(a, b)
+    local oa, ob = outs[a], outs[b]
+    local ea, eb = M.is_enabled(oa), M.is_enabled(ob)
+    if ea ~= eb then
+      return ea
+    end
+    if ea and eb then
+      if oa.logical.x ~= ob.logical.x then
+        return oa.logical.x < ob.logical.x
+      end
+      if oa.logical.y ~= ob.logical.y then
+        return oa.logical.y < ob.logical.y
+      end
+    end
+    return a < b
+  end)
+  return names
+end
+
+-- ---------------------------------------------------------------------------
 -- Helper resolution
 -- ---------------------------------------------------------------------------
 

@@ -1,11 +1,11 @@
 id = "akinus/displays"
 name = "Displays"
-version = "0.1.2"
-plugin_api = 28
+version = "0.2.0"
+plugin_api = 40
 author = "akinus"
 license = "MIT"
 icon = "monitor"
-description = "Every niri display option in Noctalia: mode, scale, transform, position, VRR — live and saved to the config."
+description = "Every niri display option in Noctalia: mode, scale, transform, position, VRR — live, saved, plus identify and arrange."
 tags = ["system", "panel", "utility", "niri", "hardware"]
 dependencies = []
 
@@ -53,3 +53,17 @@ width = 560
 height = 900
 placement = "floating"
 position = "center"
+
+# Identify overlay: one full-screen layer instance per output, each
+# drawing its own number (the panel tab order) so screens can be
+# matched to tabs. Shown and hidden by the engine service; starts
+# hidden (visible defaults to false).
+[[layer]]
+id = "identify"
+entry = "identify.luau"
+layer = "overlay"
+anchors = ["top", "bottom", "left", "right"]
+keyboard = "none"
+click_through = false
+exclusive_zone = -1
+output = "all"

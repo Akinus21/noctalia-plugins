@@ -18,6 +18,9 @@ local KEY = common.KEY
 local queue = {}
 local busy = false
 local last_seq = 0
+local identify_deadline = nil -- nowMs() at which the overlay auto-hides
+
+local IDENTIFY_VISIBLE_MS = 4000
 
 local function set_status(msg)
   noctalia.state.set(KEY.status, msg)
@@ -189,6 +192,12 @@ noctalia.state.watch(KEY.request, function()
   if req.kind == "refresh" then
     common.reset_helper()
     enqueue({ kind = "refresh" })
+  elseif req.kind == "identify" then
+    -- Not a helper job: show the overlay now and let update() hide
+    -- it again after IDENTIFY_VISIBLE_MS (a click hides it sooner).
+    noctalia.layer.show("identify")
+    identify_deadline = noctalia.nowMs() + IDENTIFY_VISIBLE_MS
+    set_status("Identifying displays…")
   elseif req.kind == "apply" and type(req.tail) == "table" then
     enqueue({ kind = "apply", tail = req.tail, note = req.note })
   elseif req.kind == "swap" and type(req.a) == "string" and type(req.b) == "string" then
@@ -200,6 +209,19 @@ function onConfigChanged()
   -- A changed helper_path setting invalidates the cached resolution.
   common.reset_helper()
   enqueue({ kind = "refresh" })
+end
+
+-- ---------------------------------------------------------------------------
+-- Identify auto-hide
+-- ---------------------------------------------------------------------------
+
+noctalia.setUpdateInterval(250)
+
+function update()
+  if identify_deadline ~= nil and noctalia.nowMs() >= identify_deadline then
+    identify_deadline = nil
+    noctalia.layer.hide("identify")
+  end
 end
 
 -- ---------------------------------------------------------------------------

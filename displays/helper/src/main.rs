@@ -11,6 +11,10 @@
 //!       modeline <11 args>, scale <SCALE|auto>, transform <T>,
 //!       position set <X> <Y>, position auto, vrr <on|off> [--on-demand].
 //!       Modeline is live-only: niri's config has no modeline key.
+//!   canvas <socket> <state-file>
+//!       Pixel-stream companion for the panel's Arrange view: serves
+//!       frames rendered from the JSON state file on the given Unix
+//!       socket until the shell disconnects for good. See canvas.rs.
 //!
 //! Persistence: the output's block is matched by its
 //! "Make Model Serial" string (falling back to the connector name,
@@ -27,6 +31,8 @@
 //!   DISPLAYS_SKIP_LIVE    when "1", skip the live `niri msg output`
 //!                         call and only persist (tests)
 
+mod canvas;
+
 use std::env;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -41,6 +47,13 @@ fn main() {
     }
     match args[0].as_str() {
         "outputs" => cmd_outputs(),
+        "canvas" => {
+            if args.len() != 3 {
+                eprintln!("usage: displays-helper canvas <socket> <state-file>");
+                exit(2);
+            }
+            exit(canvas::run(Path::new(&args[1]), Path::new(&args[2])));
+        }
         "apply" => {
             if args.len() < 3 {
                 eprintln!("usage: displays-helper apply <connector> <action> [args...]");
@@ -59,7 +72,7 @@ fn main() {
 
 fn usage() {
     eprintln!(
-        "usage:\n  displays-helper outputs\n  displays-helper apply <connector> <action> [args...]\n\nactions: on | off | mode <MODE|auto> | custom-mode <MODE> |\n  modeline <11 args> | scale <SCALE|auto> | transform <T> |\n  position set <X> <Y> | position auto | vrr <on|off> [--on-demand]"
+        "usage:\n  displays-helper outputs\n  displays-helper apply <connector> <action> [args...]\n  displays-helper canvas <socket> <state-file>\n\nactions: on | off | mode <MODE|auto> | custom-mode <MODE> |\n  modeline <11 args> | scale <SCALE|auto> | transform <T> |\n  position set <X> <Y> | position auto | vrr <on|off> [--on-demand]"
     );
 }
 

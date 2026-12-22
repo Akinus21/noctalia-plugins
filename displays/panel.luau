@@ -13,12 +13,18 @@
 -- mode (plus custom mode and modeline), scale, transform, position
 -- (with left/right swap against the neighbouring output), and VRR
 -- including on-demand.
+--
+-- Two whole-setup tools sit above the tabs: Identify (the service
+-- shows the identify overlay, one numbered instance per screen) and
+-- Arrange (a drag-and-drop positioning canvas; see the Arrange
+-- section below).
 
 local common = require("./common.luau")
 local KEY = common.KEY
 
 -- Panel-local state.
 local is_open = false
+local top_view = "outputs" -- top-level view: "outputs" | "arrange"
 local selected_conn = nil -- output whose card is shown
 local card_view = "modes" -- per-card view: "modes" | "settings"
 local edit_connector = nil -- connector whose advanced editor is open
@@ -128,35 +134,10 @@ local function normalize_transform(t)
   return (t:lower():gsub("[-_]", ""))
 end
 
-local function is_enabled(out)
-  return out.logical ~= nil and out.current_mode ~= nil
-end
-
--- Connectors in display order: enabled outputs by x (then y), disabled
--- outputs last, ties broken by name.
-local function sorted_connectors(outs)
-  local names = {}
-  for name in pairs(outs) do
-    table.insert(names, name)
-  end
-  table.sort(names, function(a, b)
-    local oa, ob = outs[a], outs[b]
-    local ea, eb = is_enabled(oa), is_enabled(ob)
-    if ea ~= eb then
-      return ea
-    end
-    if ea and eb then
-      if oa.logical.x ~= ob.logical.x then
-        return oa.logical.x < ob.logical.x
-      end
-      if oa.logical.y ~= ob.logical.y then
-        return oa.logical.y < ob.logical.y
-      end
-    end
-    return a < b
-  end)
-  return names
-end
+-- The ordering lives in common.luau: the identify overlay numbers
+-- screens by the same order the panel tabs use.
+local is_enabled = common.is_enabled
+local sorted_connectors = common.sorted_connectors
 
 local function dedup_modes(out)
   local seen = {}
@@ -636,6 +617,320 @@ local function output_card(conn, out, left_name, right_name)
 end
 
 -- ---------------------------------------------------------------------------
+-- Arrange view: drag-and-drop positioning on a pixel-stream canvas
+--
+-- The panel owns the model (each enabled output's logical rect);
+-- displays-helper's canvas mode only rasterizes the state file the
+-- panel rewrites on every pointer move. On release the drop commits
+-- through the ordinary apply path, so it lands live in niri and in
+-- the config exactly like the exact-position fields do.
+-- ---------------------------------------------------------------------------
+
+local CANVAS_W, CANVAS_H = 520, 320
+local SNAP_PX = 6 -- edge-snapping distance, in canvas pixels
+
+local arrange = nil -- { rects = {conn -> {x,y,w,h}}, order = {conn...}, scale, ox, oy, minx, miny }
+local drag = nil -- { conn, grab_dx, grab_dy, start_x, start_y, moved }
+
+local function canvas_paths()
+  local dir = noctalia.pluginDataDir()
+  if type(dir) ~= "string" or dir == "" then
+    return nil, nil
+  end
+  return dir .. "/canvas.sock", dir .. "/canvas-state.json"
+end
+
+local function theme_color(role, fallback)
+  local c = noctalia.getColor(role)
+  if type(c) == "string" and c ~= "" then
+    return c
+  end
+  return fallback
+end
+
+local function write_canvas_state()
+  local _, state_path = canvas_paths()
+  if state_path == nil or arrange == nil then
+    return
+  end
+  local rects = {}
+  for i, conn in ipairs(arrange.order) do
+    local r = arrange.rects[conn]
+    table.insert(rects, {
+      x = int(arrange.ox + (r.x - arrange.minx) * arrange.scale),
+      y = int(arrange.oy + (r.y - arrange.miny) * arrange.scale),
+      w = int(r.w * arrange.scale),
+      h = int(r.h * arrange.scale),
+      label = string.format("%d %s", i, conn),
+      sub = string.format("%dx%d", int(r.w), int(r.h)),
+      active = drag ~= nil and drag.conn == conn,
+    })
+  end
+  noctalia.writeFile(state_path, noctalia.json.encode({
+    width = CANVAS_W,
+    height = CANVAS_H,
+    colors = {
+      bg = theme_color("surface", "#11111b"),
+      rect = theme_color("surface_variant", "#313244"),
+      active = theme_color("surface_variant", "#45475a"),
+      border = theme_color("on_surface_variant", "#7f849c"),
+      accent = theme_color("primary", "#89b4fa"),
+      text = theme_color("on_surface", "#cdd6f4"),
+    },
+    rects = rects,
+  }))
+end
+
+-- (Re)build the drag model from niri's current outputs. Enabled
+-- outputs only, scaled to fit the canvas with a small margin.
+local function arrange_build(outs)
+  local rects, order = {}, {}
+  local minx, miny, maxx, maxy = math.huge, math.huge, -math.huge, -math.huge
+  for _, conn in ipairs(sorted_connectors(outs)) do
+    local out = outs[conn]
+    if is_enabled(out) then
+      local L = out.logical
+      rects[conn] = { x = L.x, y = L.y, w = L.width, h = L.height }
+      table.insert(order, conn)
+      minx = math.min(minx, L.x)
+      miny = math.min(miny, L.y)
+      maxx = math.max(maxx, L.x + L.width)
+      maxy = math.max(maxy, L.y + L.height)
+    end
+  end
+  if #order == 0 then
+    arrange = nil
+    return
+  end
+  local spanx, spany = maxx - minx, maxy - miny
+  local scale = math.min((CANVAS_W - 24) / spanx, (CANVAS_H - 24) / spany)
+  arrange = {
+    rects = rects,
+    order = order,
+    scale = scale,
+    ox = (CANVAS_W - spanx * scale) / 2,
+    oy = (CANVAS_H - spany * scale) / 2,
+    minx = minx,
+    miny = miny,
+  }
+end
+
+-- Snap a dragged rect's edges to the other rects' edges (left to
+-- left or right, right to right or left, same vertically) when
+-- within SNAP_PX canvas pixels.
+local function snap_position(conn, lx, ly)
+  local r = arrange.rects[conn]
+  local threshold = SNAP_PX / arrange.scale
+  local best_x, best_y = nil, nil
+  for _, other in ipairs(arrange.order) do
+    if other ~= conn then
+      local o = arrange.rects[other]
+      for _, cand in ipairs({
+        o.x - lx,
+        (o.x + o.w) - lx,
+        o.x - (lx + r.w),
+        (o.x + o.w) - (lx + r.w),
+      }) do
+        if math.abs(cand) <= threshold and (best_x == nil or math.abs(cand) < math.abs(best_x)) then
+          best_x = cand
+        end
+      end
+      for _, cand in ipairs({
+        o.y - ly,
+        (o.y + o.h) - ly,
+        o.y - (ly + r.h),
+        (o.y + o.h) - (ly + r.h),
+      }) do
+        if math.abs(cand) <= threshold and (best_y == nil or math.abs(cand) < math.abs(best_y)) then
+          best_y = cand
+        end
+      end
+    end
+  end
+  if best_x ~= nil then
+    lx = lx + best_x
+  end
+  if best_y ~= nil then
+    ly = ly + best_y
+  end
+  return lx, ly
+end
+
+-- Pointer coordinates arrive as normalized strings ("0.0000".."1.0000")
+-- relative to the streamed frame, which is exactly CANVAS_W x CANVAS_H.
+local function canvas_point(nx, ny)
+  return (tonumber(nx) or 0) * CANVAS_W, (tonumber(ny) or 0) * CANVAS_H
+end
+
+local function on_canvas_down(nx, ny)
+  if arrange == nil then
+    return
+  end
+  local px, py = canvas_point(nx, ny)
+  -- Topmost rect wins: later entries draw over earlier ones.
+  for i = #arrange.order, 1, -1 do
+    local conn = arrange.order[i]
+    local r = arrange.rects[conn]
+    local cx = arrange.ox + (r.x - arrange.minx) * arrange.scale
+    local cy = arrange.oy + (r.y - arrange.miny) * arrange.scale
+    if px >= cx and px <= cx + r.w * arrange.scale and py >= cy and py <= cy + r.h * arrange.scale then
+      drag = {
+        conn = conn,
+        grab_dx = px - cx,
+        grab_dy = py - cy,
+        start_x = r.x,
+        start_y = r.y,
+        moved = false,
+      }
+      write_canvas_state()
+      return
+    end
+  end
+end
+
+local function on_canvas_move(nx, ny)
+  if drag == nil or arrange == nil then
+    return
+  end
+  local px, py = canvas_point(nx, ny)
+  local lx = arrange.minx + (px - drag.grab_dx - arrange.ox) / arrange.scale
+  local ly = arrange.miny + (py - drag.grab_dy - arrange.oy) / arrange.scale
+  lx, ly = snap_position(drag.conn, lx, ly)
+  local r = arrange.rects[drag.conn]
+  r.x, r.y = int(lx), int(ly)
+  drag.moved = true
+  write_canvas_state()
+end
+
+local function on_canvas_up()
+  if drag == nil then
+    return
+  end
+  local done = drag
+  drag = nil
+  if arrange ~= nil and done.moved then
+    local r = arrange.rects[done.conn]
+    if r ~= nil and (r.x ~= done.start_x or r.y ~= done.start_y) then
+      apply(
+        { done.conn, "position", "set", tostring(r.x), tostring(r.y) },
+        done.conn .. " moved to " .. r.x .. ", " .. r.y
+      )
+    end
+  end
+  write_canvas_state()
+end
+
+local function on_canvas_cancel()
+  if drag == nil or arrange == nil then
+    drag = nil
+    return
+  end
+  local r = arrange.rects[drag.conn]
+  if r ~= nil then
+    r.x, r.y = drag.start_x, drag.start_y
+  end
+  drag = nil
+  write_canvas_state()
+end
+
+local function enter_arrange()
+  local outs = outputs()
+  if outs == nil then
+    return
+  end
+  arrange_build(outs)
+  if arrange == nil then
+    return
+  end
+  top_view = "arrange"
+  drag = nil
+  write_canvas_state()
+  -- Spawn the canvas companion detached; if one is already running
+  -- (the view was open before) it exits on its own and the running
+  -- one keeps serving.
+  local sock, state_path = canvas_paths()
+  if sock ~= nil then
+    common.with_helper(function(helper)
+      if helper ~= nil then
+        noctalia.runAsync({ helper, "canvas", sock, state_path })
+      end
+    end)
+  end
+  render()
+end
+
+local function arrange_view(outs)
+  if drag == nil and outs ~= nil then
+    -- Keep the model in sync with niri between drags (an apply just
+    -- landed, an output was toggled, ...). During a drag the model
+    -- is the user's, not niri's.
+    arrange_build(outs)
+    write_canvas_state()
+  end
+  local children = {
+    ui.row({ gap = 6, align = "center" }, {
+      ui.button({
+        text = "‹ Back",
+        variant = "outline",
+        controlSize = "sm",
+        onClick = function()
+          top_view = "outputs"
+          drag = nil
+          render()
+        end,
+      }),
+      ui.label({ text = "Arrange displays", fontWeight = "medium", fontSize = 14 }),
+    }),
+    ui.label({
+      text = "Drag a display to move it. Releasing applies the new position live and saves it to the config.",
+      fontSize = 12,
+      color = "on_surface_variant",
+      wrap = true,
+      maxWidth = 500,
+    }),
+  }
+  local sock = canvas_paths()
+  if sock == nil then
+    table.insert(children, ui.label({
+      text = "Plugin data directory unavailable, so the canvas cannot start.",
+      color = "destructive",
+      fontSize = 12,
+      wrap = true,
+      maxWidth = 500,
+    }))
+  elseif arrange == nil then
+    table.insert(children, ui.label({
+      text = "No enabled outputs to arrange.",
+      color = "on_surface_variant",
+      fontSize = 12,
+    }))
+  else
+    table.insert(children, ui.pixelStream({
+      key = "arrange",
+      path = sock,
+      width = CANVAS_W,
+      height = CANVAS_H,
+      radius = 8,
+      onPointerDown = on_canvas_down,
+      onPointerMove = on_canvas_move,
+      onPointerUp = on_canvas_up,
+      onPointerCancel = on_canvas_cancel,
+    }))
+    local summary = {}
+    for i, conn in ipairs(arrange.order) do
+      local r = arrange.rects[conn]
+      table.insert(summary, ui.label({
+        text = string.format("%d  %s — %d, %d", i, conn, int(r.x), int(r.y)),
+        fontSize = 12,
+        color = "on_surface_variant",
+      }))
+    end
+    table.insert(children, ui.column({ gap = 2 }, summary))
+  end
+  return ui.column({ gap = 10 }, children)
+end
+
+-- ---------------------------------------------------------------------------
 -- Chrome: helper status, messages, footer
 -- ---------------------------------------------------------------------------
 
@@ -712,7 +1007,31 @@ function render()
   }
 
   local outs = outputs()
-  if outs == nil then
+  if outs ~= nil then
+    table.insert(children, ui.row({ gap = 6 }, {
+      ui.button({
+        text = "Identify",
+        variant = "outline",
+        controlSize = "sm",
+        onClick = function()
+          issue("identify")
+        end,
+      }),
+      ui.button({
+        text = "Arrange",
+        variant = top_view == "arrange" and "primary" or "outline",
+        controlSize = "sm",
+        enabled = top_view ~= "arrange",
+        onClick = function()
+          enter_arrange()
+        end,
+      }),
+    }))
+  end
+
+  if top_view == "arrange" and outs ~= nil then
+    table.insert(children, arrange_view(outs))
+  elseif outs == nil then
     table.insert(children, ui.label({
       text = helper_found() and "Reading outputs…" or "Outputs unavailable.",
       color = "on_surface_variant",
@@ -785,6 +1104,8 @@ end
 
 function onOpen(_context)
   is_open = true
+  top_view = "outputs"
+  drag = nil
   selected_conn = nil
   card_view = "modes"
   edit_connector = nil
@@ -794,5 +1115,7 @@ end
 
 function onClose()
   is_open = false
+  top_view = "outputs"
+  drag = nil
   edit_connector = nil
 end
