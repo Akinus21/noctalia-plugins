@@ -8,9 +8,12 @@ is using** (`noctalia.wallpaperDirectory()`), with that folder as the
 CLI's working directory. The file lands as `<name>-spraypaint.<ext>`
 next to the original.
 
-**The plugin never applies the wallpaper.** Pick the dropped file from
-the wallpaper panel yourself when you want it on screen. If you do apply
-one of its outputs, the service remembers the original source and keeps
+By default the plugin does not apply the wallpaper: pick the dropped
+file from the wallpaper panel yourself when you want it on screen.
+With the **Auto apply wallpaper** setting on, the service instead sets
+each finished recolor as the wallpaper immediately
+(`noctalia msg wallpaper-set`). Either way, if a recolor of its own is
+on screen, the service remembers the original source and keeps
 recoloring that — it never recolors a recolor.
 
 ## Plugin
@@ -29,7 +32,7 @@ The panel IPC command is `noctalia msg panel-toggle akinus/spraypaint:control`.
 2. Open the control panel from the bar widget, or run `noctalia msg panel-toggle akinus/spraypaint:control`.
 3. Click **Recheck** to confirm `akspraypaint` is on PATH.
 4. Toggle automatic mode to recolor on every theme change, or click **Recolor now** for a one-shot recolor of the current wallpaper.
-5. Pick the dropped `<name>-spraypaint.<ext>` file from the wallpaper panel yourself when you want it on screen — the plugin never applies it.
+5. Pick the dropped `<name>-spraypaint.<ext>` file from the wallpaper panel yourself when you want it on screen — or turn on **Auto apply wallpaper** in Settings -> Plugins -> Spray Paint and the service applies each finished recolor for you.
 
 ## How it works
 
@@ -62,6 +65,9 @@ Open the control panel with: `noctalia msg panel-toggle akinus/spraypaint:contro
 
 - **Enable automatic recoloring** — the watcher service drops a fresh
   recolor into the wallpaper folder on every theme change.
+- **Auto apply wallpaper** — the watcher service also sets each finished
+  recolor as the wallpaper (via `noctalia msg wallpaper-set`) instead of
+  only dropping it into the wallpaper folder.
 - **Fallback wallpaper** — recolor source used when the current
   wallpaper cannot be detected.
 - **Show label** — show the watcher status label next to the bar widget icon.

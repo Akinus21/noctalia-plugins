@@ -1,11 +1,11 @@
 id = "akinus/spraypaint"
 name = "Spray Paint"
-version = "1.2.2"
+version = "1.3.0"
 plugin_api = 28
 author = "akinus"
 license = "MIT"
 icon = "paint"
-description = "Recolor the current wallpaper to the active Noctalia theme via the akspraypaint CLI. Never applies it."
+description = "Recolor the current wallpaper to the active Noctalia theme via the akspraypaint CLI, with optional auto-apply."
 tags = ["wallpaper", "theming", "utility"]
 dependencies = ["akspraypaint", "matugen"]
 
@@ -14,6 +14,13 @@ key = "enable_daemon"
 type = "bool"
 label_key = "settings.enable_daemon.label"
 description_key = "settings.enable_daemon.description"
+default = false
+
+[[setting]]
+key = "auto_apply"
+type = "bool"
+label_key = "settings.auto_apply.label"
+description_key = "settings.auto_apply.description"
 default = false
 
 [[setting]]

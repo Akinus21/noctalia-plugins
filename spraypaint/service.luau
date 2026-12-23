@@ -9,8 +9,10 @@
 -- active Noctalia wallpaper directory (noctalia.wallpaperDirectory()),
 -- with that directory as the CLI's working directory.
 --
--- It NEVER applies the wallpaper. The dropped file waits in the
--- wallpaper folder for Akinus21 to pick it from the wallpaper panel.
+-- When the "auto_apply" setting is on, a finished recolor is also
+-- applied as the wallpaper (via `noctalia msg wallpaper-set`); with it
+-- off, the dropped file waits in the wallpaper folder to be picked
+-- from the wallpaper panel, as before.
 --
 -- The control panel issues jobs through the shared "request" state key;
 -- this service is the only entry that runs the CLI.
@@ -141,12 +143,25 @@ local function do_recolor(reason, override)
         noctalia.state.set(KEY.last_output, dropped)
         noctalia.state.set(KEY.last_source, source)
         set_error("")
-        set_status("Recolored (" .. reason .. "): " .. dropped)
         local sf = source_file()
         if sf ~= nil then
           noctalia.writeFile(sf, source)
         end
         noctalia.log("spraypaint: recolored " .. source .. " -> " .. dropped)
+        if noctalia.getConfig("auto_apply") == true and dropped ~= "" then
+          common.apply_wallpaper(dropped, function(ok)
+            if ok then
+              set_status("Recolored (" .. reason .. ") and applied: " .. dropped)
+              noctalia.log("spraypaint: applied " .. dropped)
+            else
+              set_error("auto-apply failed: noctalia msg wallpaper-set did not succeed")
+              set_status("Recolored (" .. reason .. "), but auto-apply failed: " .. dropped)
+              noctalia.log("spraypaint: auto-apply FAILED for " .. dropped)
+            end
+          end)
+        else
+          set_status("Recolored (" .. reason .. "): " .. dropped)
+        end
       else
         local err = (result and result.stderr) or "unknown error"
         set_error(err)

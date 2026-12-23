@@ -152,4 +152,35 @@ function M.run_clean(cli, target, done)
   noctalia.runAsync({ cli, "clean", target }, done)
 end
 
+-- ----------------------------------------------------------------
+-- Applying a wallpaper
+-- ----------------------------------------------------------------
+
+-- Set `path` as the wallpaper through Noctalia itself
+-- (`noctalia msg wallpaper-set <path>`, which also persists the
+-- choice). The binary is resolved like the CLI's: a bare name is not
+-- enough, because the session PATH of a plugin-spawned subprocess is
+-- not guaranteed to contain it. Calls done(ok) asynchronously.
+function M.apply_wallpaper(path, done)
+  noctalia.runAsync({
+    "sh", "-c",
+    "command -v noctalia 2>/dev/null || for d in /usr/bin /usr/local/bin \"$HOME/.local/bin\" /home/linuxbrew/.linuxbrew/bin; do if [ -x \"$d/noctalia\" ]; then echo \"$d/noctalia\"; break; fi; done",
+  }, function(result)
+    local bin = nil
+    if result ~= nil and result.stdout ~= nil then
+      local p = (result.stdout:gsub("%s+$", ""))
+      if p ~= "" then
+        bin = p
+      end
+    end
+    if bin == nil then
+      done(false)
+      return
+    end
+    noctalia.runAsync({ bin, "msg", "wallpaper-set", path }, function(r)
+      done(r ~= nil and r.exitCode == 0)
+    end)
+  end)
+end
+
 return M

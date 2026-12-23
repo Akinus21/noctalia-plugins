@@ -4,9 +4,9 @@
 -- A thin view over the watcher service (service.luau): everything the
 -- panel shows comes from shared plugin state, and every job it starts is
 -- a request the service executes. The panel itself never runs the CLI
--- for mutations, never starts daemons, and never applies a wallpaper —
--- recolored files are dropped into the wallpaper folder by the service
--- and Akinus21 picks them from the wallpaper panel himself.
+-- for mutations and never starts daemons. Recolored files are dropped
+-- into the wallpaper folder by the service; whether the service also
+-- applies them is the "auto_apply" setting's business, not the panel's.
 --
 -- v5 plugins can READ declared settings via noctalia.getConfig but
 -- cannot write them; the persistent "enable_daemon" default lives in
@@ -209,7 +209,9 @@ local function output_row()
     ui.label({
       text = last_output ~= ""
         and ("Last dropped: " .. last_output)
-        or "Nothing dropped yet this session. Recolors are never applied automatically — pick the result in the wallpaper panel.",
+        or (noctalia.getConfig("auto_apply") == true
+          and "Nothing dropped yet this session. Finished recolors are applied automatically (Auto apply is on)."
+          or "Nothing dropped yet this session. Recolors are not applied automatically — pick the result in the wallpaper panel."),
       color = "on_surface_variant",
       fontSize = 11,
       wrap = true,
