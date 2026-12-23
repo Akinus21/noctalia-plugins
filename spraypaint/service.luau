@@ -360,7 +360,11 @@ end
 -- recoloring is on. It recolors the wallpaper via the
 -- akspraypaint CLI and the web app icons via
 -- `ingot autocolor apply`, logging to
--- ~/.local/state/noctalia/recolor-apply.log.
+-- ~/.local/state/noctalia/recolor-apply.log. It re-execs itself
+-- as a transient systemd user unit so the shell restart a
+-- successful icon apply causes cannot kill it mid-run, and it
+-- serializes runs with an flock (a lock directory stranded a
+-- killed run's lock in 1.4.0 — see the script's own comments).
 
 local HOOK_SCRIPT_PATH = noctalia.expandPath("~/.local/bin/noctalia-recolor-apply")
 local HOOK_EVENTS = { "colors_changed", "theme_mode_changed" }
@@ -390,14 +394,37 @@ mkdir -p "$STATE"
 
 log() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>"$LOG"; }
 
-# One run at a time: a theme switch that also flips the mode
-# fires both hooks together.
-LOCK="$STATE/recolor-apply.lock"
-if ! mkdir "$LOCK" 2>/dev/null; then
+# Detach into a transient user unit. A successful icon apply
+# restarts the shell, and a process still running as the
+# shell's child dies with it — mid-run. As its own unit this
+# script survives shell restarts. (The first version ran
+# inline under the shell and was killed by exactly that
+# restart, stranding its lock; see the flock note below.)
+if [ "${RECOLOR_DETACHED:-}" != "1" ] && command -v systemd-run >/dev/null 2>&1; then
+  if systemd-run --user --quiet --collect \
+      --unit="noctalia-recolor-apply-$(date +%s)-$$" \
+      --setenv=RECOLOR_DETACHED=1 \
+      --setenv=XDG_RUNTIME_DIR="${XDG_RUNTIME_DIR:-}" \
+      --setenv=DBUS_SESSION_BUS_ADDRESS="${DBUS_SESSION_BUS_ADDRESS:-}" \
+      --setenv=WAYLAND_DISPLAY="${WAYLAND_DISPLAY:-}" \
+      --setenv=DISPLAY="${DISPLAY:-}" \
+      "$0" "$@" 2>>"$LOG"; then
+    exit 0
+  fi
+  log "detach via systemd-run failed; running inline"
+fi
+
+# One run at a time. The lock is an flock held on an open fd:
+# the kernel releases it when the holder dies, however it
+# dies. (The first version used a lock directory removed by
+# an EXIT trap; a killed run never ran the trap and every
+# later run skipped forever.)
+[ -d "$STATE/recolor-apply.lock" ] && rmdir "$STATE/recolor-apply.lock" 2>/dev/null
+exec 9>"$STATE/recolor-apply.lock"
+if ! flock -n 9; then
   log "skip: another run is in progress"
   exit 0
 fi
-trap 'rmdir "$LOCK" 2>/dev/null' EXIT
 
 # Master switch: the plugin's persisted enable_daemon setting.
 # (The plugin also removes the hook entries when it is turned
@@ -427,75 +454,91 @@ while [ "$mt" -lt $((now - 3)) ] && [ "$waited" -lt 6 ]; do
   mt=$(stat -c %Y "$COLORS" 2>/dev/null || echo 0)
 done
 
-# --- wallpaper ---------------------------------------------------
-NOCTALIA=$(command -v noctalia || true)
-CLI=$(command -v akspraypaint || true)
-if [ -n "$NOCTALIA" ] && [ -n "$CLI" ]; then
-  CUR=$("$NOCTALIA" msg wallpaper-get 2>/dev/null | head -1)
-  BASE=""
-  case "$CUR" in
-    *-spraypaint.*)
-      # Our own recolor is showing: recolor its original,
-      # never the recolor itself.
-      if [ -s "$DATA/source.txt" ]; then
-        BASE=$(cat "$DATA/source.txt")
-      fi
-      if [ -z "$BASE" ] || [ ! -f "$BASE" ]; then
-        # Mechanical fallback: strip -spraypaint suffixes.
-        d=${CUR%/*}; b=${CUR##*/}; stem=${b%.*}; ext=${b##*.}
-        while [ "${stem%-spraypaint}" != "$stem" ]; do
-          stem=${stem%-spraypaint}
-        done
-        BASE="$d/$stem.$ext"
-      fi
-      ;;
-    *) BASE=$CUR ;;
-  esac
-  case "$BASE" in
-    *-spraypaint.*)
-      log "wallpaper: refusing to recolor a recolor ($BASE)"
-      BASE=""
-      ;;
-  esac
-  if [ -n "$BASE" ] && [ -f "$BASE" ]; then
-    WPDIR=${BASE%/*}
-    OUT=$(cd "$WPDIR" && "$CLI" run --wallpaper "$BASE" --output-dir "$WPDIR" --no-apply 2>>"$LOG" | tail -1)
-    if [ -n "$OUT" ] && [ -f "$OUT" ]; then
-      mkdir -p "$DATA"
-      printf '%s' "$BASE" >"$DATA/source.txt"
-      if [ "$(plugin_setting auto_apply)" = "true" ]; then
-        if "$NOCTALIA" msg wallpaper-set "$OUT" >/dev/null 2>&1; then
-          log "wallpaper: recolored $BASE -> $OUT and applied"
+do_run() {
+  # --- wallpaper -------------------------------------------------
+  NOCTALIA=$(command -v noctalia || true)
+  CLI=$(command -v akspraypaint || true)
+  if [ -n "$NOCTALIA" ] && [ -n "$CLI" ]; then
+    CUR=$("$NOCTALIA" msg wallpaper-get 2>/dev/null | head -1)
+    BASE=""
+    case "$CUR" in
+      *-spraypaint.*)
+        # Our own recolor is showing: recolor its original,
+        # never the recolor itself.
+        if [ -s "$DATA/source.txt" ]; then
+          BASE=$(cat "$DATA/source.txt")
+        fi
+        if [ -z "$BASE" ] || [ ! -f "$BASE" ]; then
+          # Mechanical fallback: strip -spraypaint suffixes.
+          d=${CUR%/*}; b=${CUR##*/}; stem=${b%.*}; ext=${b##*.}
+          while [ "${stem%-spraypaint}" != "$stem" ]; do
+            stem=${stem%-spraypaint}
+          done
+          BASE="$d/$stem.$ext"
+        fi
+        ;;
+      *) BASE=$CUR ;;
+    esac
+    case "$BASE" in
+      *-spraypaint.*)
+        log "wallpaper: refusing to recolor a recolor ($BASE)"
+        BASE=""
+        ;;
+    esac
+    if [ -n "$BASE" ] && [ -f "$BASE" ]; then
+      WPDIR=${BASE%/*}
+      OUT=$(cd "$WPDIR" && "$CLI" run --wallpaper "$BASE" --output-dir "$WPDIR" --no-apply 2>>"$LOG" | tail -1)
+      if [ -n "$OUT" ] && [ -f "$OUT" ]; then
+        mkdir -p "$DATA"
+        printf '%s' "$BASE" >"$DATA/source.txt"
+        if [ "$(plugin_setting auto_apply)" = "true" ]; then
+          if "$NOCTALIA" msg wallpaper-set "$OUT" >/dev/null 2>&1; then
+            log "wallpaper: recolored $BASE -> $OUT and applied"
+          else
+            log "wallpaper: recolored $BASE -> $OUT; APPLY FAILED"
+          fi
         else
-          log "wallpaper: recolored $BASE -> $OUT; APPLY FAILED"
+          log "wallpaper: recolored $BASE -> $OUT (auto_apply off, not applied)"
         fi
       else
-        log "wallpaper: recolored $BASE -> $OUT (auto_apply off, not applied)"
+        log "wallpaper: akspraypaint run produced no output for $BASE"
       fi
     else
-      log "wallpaper: akspraypaint run produced no output for $BASE"
+      log "wallpaper: no base wallpaper resolved (current: $CUR)"
     fi
   else
-    log "wallpaper: no base wallpaper resolved (current: $CUR)"
+    log "wallpaper: skipped (noctalia or akspraypaint not found)"
   fi
-else
-  log "wallpaper: skipped (noctalia or akspraypaint not found)"
-fi
 
-# --- web app icons ------------------------------------------------
-# Last on purpose: a successful apply restarts the shell
-# (Noctalia only re-reads an icon across a shell restart), and
-# that restart can cut this script's own logging short.
-INGOT=$(command -v ingot || true)
-if [ -n "$INGOT" ]; then
-  MSG=$("$INGOT" autocolor apply 2>&1)
-  case "$MSG" in
-    *"auto color is not enabled"*) log "icons: skipped (ingot auto color off)" ;;
-    *) log "icons: $MSG" ;;
-  esac
-else
-  log "icons: skipped (ingot not found)"
-fi
+  # --- web app icons ----------------------------------------------
+  INGOT=$(command -v ingot || true)
+  if [ -n "$INGOT" ]; then
+    MSG=$("$INGOT" autocolor apply 2>&1)
+    case "$MSG" in
+      *"auto color is not enabled"*) log "icons: skipped (ingot auto color off)" ;;
+      *) log "icons: $MSG" ;;
+    esac
+  else
+    log "icons: skipped (ingot not found)"
+  fi
+}
+
+# If the palette moves again while a pass is running (a theme
+# switch and a mode flip landing together), run one more pass
+# so the end state matches the final palette, not an
+# intermediate one.
+sig() { sha256sum "$COLORS" 2>/dev/null | cut -d' ' -f1; }
+pass=1
+while [ "$pass" -le 2 ]; do
+  before=$(sig)
+  do_run
+  after=$(sig)
+  if [ "$before" = "$after" ] || [ "$pass" -eq 2 ]; then
+    break
+  fi
+  log "palette moved during pass $pass; running pass 2"
+  pass=$((pass + 1))
+done
 log "done"
 ]==]
 
