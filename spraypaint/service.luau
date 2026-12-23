@@ -87,6 +87,28 @@ local function is_own_output(path)
   return stem:sub(-11) == "-spraypaint"
 end
 
+-- The original a recolor was made from, recovered mechanically:
+-- strip every trailing "-spraypaint" group off the stem. Unlike the
+-- recorded source (source.txt), this cannot be poisoned by a bad run
+-- that wrote a recolor's path into it — the chain of suffixes is the
+-- history.
+local function original_of(path)
+  local dir = path:match("^(.*)/[^/]+$") or ""
+  local base = path:match("([^/]+)$") or path
+  local stem = base:match("^(.*)%.[^%.]+$") or base
+  local ext = base:match("%.([^%.]+)$")
+  while stem:sub(-11) == "-spraypaint" do
+    stem = stem:sub(1, -12)
+  end
+  if dir ~= "" then
+    dir = dir .. "/"
+  end
+  if ext ~= nil then
+    return dir .. stem .. "." .. ext
+  end
+  return dir .. stem
+end
+
 -- Decide which file to recolor. When the current wallpaper is one of
 -- our own outputs, recolor the recorded original instead of recoloring
 -- a recolor; when no original is known, refuse rather than degrade the
@@ -108,9 +130,13 @@ local function pick_source(override)
     return nil
   end
   if is_own_output(cur) then
-    local orig = stored_source()
-    if orig ~= nil and orig ~= cur and noctalia.fileExists(orig) then
+    local orig = original_of(cur)
+    if orig ~= cur and noctalia.fileExists(orig) then
       return orig
+    end
+    local stored = stored_source()
+    if stored ~= nil and not is_own_output(stored) and noctalia.fileExists(stored) then
+      return stored
     end
     return nil
   end
@@ -128,11 +154,16 @@ local function do_recolor(reason, override)
   local source = pick_source(override)
   -- Belt and braces: never feed the CLI one of our own recolors, even
   -- via a panel override that names one directly. Resolve to the
-  -- recorded original instead; refuse if there isn't one.
+  -- mechanical original (or a clean recorded source); refuse if
+  -- neither exists.
   if is_own_output(source) then
-    local orig = stored_source()
-    if orig ~= nil and orig ~= source and noctalia.fileExists(orig) then
+    local orig = original_of(source)
+    local stored = stored_source()
+    if orig ~= source and noctalia.fileExists(orig) then
       source = orig
+    elseif stored ~= nil and stored ~= source and not is_own_output(stored)
+      and noctalia.fileExists(stored) then
+      source = stored
     else
       set_status("Refusing to recolor a recolor.")
       return
