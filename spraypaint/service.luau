@@ -358,8 +358,9 @@ end
 -- and registered in Noctalia's hooks settings for the
 -- colors_changed and theme_mode_changed events while automatic
 -- recoloring is on. It recolors the wallpaper via the
--- akspraypaint CLI and the web app icons via
--- `ingot autocolor apply`, logging to
+-- akspraypaint CLI, the web app icons via
+-- `ingot autocolor apply`, and standalone raster icons (the flux
+-- tray icon) via `akspraypaint icons recolor-raster`, logging to
 -- ~/.local/state/noctalia/recolor-apply.log. It re-execs itself
 -- as a transient systemd user unit so the shell restart a
 -- successful icon apply causes cannot kill it mid-run, and it
@@ -370,8 +371,8 @@ local HOOK_SCRIPT_PATH = noctalia.expandPath("~/.local/bin/noctalia-recolor-appl
 local HOOK_EVENTS = { "colors_changed", "theme_mode_changed" }
 
 local HOOK_SCRIPT = [==[#!/bin/sh
-# noctalia-recolor-apply — recolor the wallpaper and the web app
-# icons to the active Noctalia theme.
+# noctalia-recolor-apply — recolor the wallpaper, the web app
+# icons and standalone raster icons to the active Noctalia theme.
 #
 # Run by Noctalia's own theme-change hooks (hooks.colors_changed
 # and hooks.theme_mode_changed in settings.toml). The SprayPaint
@@ -520,6 +521,23 @@ do_run() {
     esac
   else
     log "icons: skipped (ingot not found)"
+  fi
+
+  # --- standalone raster icons --------------------------------------
+  # Icons that live as plain raster files in the hicolor theme and
+  # belong to no icon pack and no web app entry — the flux tray icon
+  # is the one that exists. akspraypaint keeps each file's original,
+  # recolors it with the same slot-mediated engine as the wallpaper,
+  # and swaps the themed render in place; the shell restart the web
+  # app icon apply above causes is what makes the bar pick the new
+  # file up.
+  if [ -n "$CLI" ]; then
+    RMSG=$("$CLI" icons recolor-raster \
+      "$HOME/.local/share/icons/hicolor/256x256/apps/flux.png" \
+      "$HOME/.local/share/icons/hicolor/512x512/apps/flux.png" 2>&1)
+    log "raster icons: $RMSG"
+  else
+    log "raster icons: skipped (akspraypaint not found)"
   fi
 }
 
