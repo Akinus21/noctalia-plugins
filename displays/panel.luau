@@ -25,9 +25,9 @@ local KEY = common.KEY
 -- Panel-local state.
 local is_open = false
 local top_view = "outputs" -- top-level view: "outputs" | "arrange"
-local selected_conn = nil -- output whose card is shown
+local selected_id = nil -- stable identity of the output whose card is shown
 local card_view = "modes" -- per-card view: "modes" | "settings"
-local edit_connector = nil -- connector whose advanced editor is open
+local edit_id = nil -- identity whose advanced editor is open
 local f_custom_mode = ""
 local f_modeline = ""
 local f_scale = ""
@@ -137,7 +137,6 @@ end
 -- The ordering lives in common.luau: the identify overlay numbers
 -- screens by the same order the panel tabs use.
 local is_enabled = common.is_enabled
-local sorted_connectors = common.sorted_connectors
 
 local function dedup_modes(out)
   local seen = {}
@@ -200,7 +199,7 @@ end
 -- Per-output sections
 -- ---------------------------------------------------------------------------
 
-local function mode_section(conn, out, current_str)
+local function mode_section(id, label, out, current_str)
   local buttons = {}
   for _, m in ipairs(dedup_modes(out)) do
     local s = m.str
@@ -210,7 +209,7 @@ local function mode_section(conn, out, current_str)
       controlSize = "sm",
       enabled = not is_busy() and s ~= current_str,
       onClick = function()
-        apply({ conn, "mode", s }, conn .. " mode set to " .. s)
+        apply({ id, "mode", s }, label .. " mode set to " .. s)
       end,
     }))
   end
@@ -220,7 +219,7 @@ local function mode_section(conn, out, current_str)
     controlSize = "sm",
     enabled = not is_busy(),
     onClick = function()
-      apply({ conn, "mode", "auto" }, conn .. " mode set to auto")
+      apply({ id, "mode", "auto" }, label .. " mode set to auto")
     end,
   }))
   local children = { section_label("Mode") }
@@ -230,7 +229,7 @@ local function mode_section(conn, out, current_str)
   return ui.column({ gap = 6 }, children)
 end
 
-local function scale_section(conn, out)
+local function scale_section(id, label, out)
   local cur = out.logical.scale
   local buttons = {}
   for _, s in ipairs(SCALES) do
@@ -240,7 +239,7 @@ local function scale_section(conn, out)
       controlSize = "sm",
       enabled = not is_busy() and math.abs(cur - s) >= 0.01,
       onClick = function()
-        apply({ conn, "scale", fmt_scale(s) }, conn .. " scale set to " .. fmt_scale(s))
+        apply({ id, "scale", fmt_scale(s) }, label .. " scale set to " .. fmt_scale(s))
       end,
     }))
   end
@@ -250,7 +249,7 @@ local function scale_section(conn, out)
     controlSize = "sm",
     enabled = not is_busy(),
     onClick = function()
-      apply({ conn, "scale", "auto" }, conn .. " scale set to auto")
+      apply({ id, "scale", "auto" }, label .. " scale set to auto")
     end,
   }))
   return ui.column({ gap = 6 }, {
@@ -259,7 +258,7 @@ local function scale_section(conn, out)
   })
 end
 
-local function transform_section(conn, out)
+local function transform_section(id, label, out)
   local cur = normalize_transform(out.logical.transform)
   local buttons = {}
   for _, t in ipairs(TRANSFORMS) do
@@ -270,7 +269,7 @@ local function transform_section(conn, out)
       controlSize = "sm",
       enabled = not is_busy() and normalize_transform(v) ~= cur,
       onClick = function()
-        apply({ conn, "transform", v }, conn .. " transform set to " .. v)
+        apply({ id, "transform", v }, label .. " transform set to " .. v)
       end,
     }))
   end
@@ -281,27 +280,27 @@ local function transform_section(conn, out)
   return ui.column({ gap = 6 }, children)
 end
 
-local function position_section(conn, out, left_name, right_name)
+local function position_section(id, label, out, left_id, right_id)
   local buttons = {}
-  if left_name ~= nil then
+  if left_id ~= nil then
     table.insert(buttons, ui.button({
       text = "◀ Swap left",
       variant = "outline",
       controlSize = "sm",
       enabled = not is_busy(),
       onClick = function()
-        issue("swap", { a = conn, b = left_name })
+        issue("swap", { a = id, b = left_id })
       end,
     }))
   end
-  if right_name ~= nil then
+  if right_id ~= nil then
     table.insert(buttons, ui.button({
       text = "Swap right ▶",
       variant = "outline",
       controlSize = "sm",
       enabled = not is_busy(),
       onClick = function()
-        issue("swap", { a = conn, b = right_name })
+        issue("swap", { a = id, b = right_id })
       end,
     }))
   end
@@ -311,7 +310,7 @@ local function position_section(conn, out, left_name, right_name)
     controlSize = "sm",
     enabled = not is_busy(),
     onClick = function()
-      apply({ conn, "position", "auto" }, conn .. " position set to auto")
+      apply({ id, "position", "auto" }, label .. " position set to auto")
     end,
   }))
   return ui.column({ gap = 6 }, {
@@ -320,7 +319,7 @@ local function position_section(conn, out, left_name, right_name)
   })
 end
 
-local function vrr_section(conn, out)
+local function vrr_section(id, label, out)
   if out.vrr_supported ~= true then
     return nil
   end
@@ -334,7 +333,7 @@ local function vrr_section(conn, out)
         controlSize = "sm",
         enabled = not is_busy() and on,
         onClick = function()
-          apply({ conn, "vrr", "off" }, conn .. " VRR off")
+          apply({ id, "vrr", "off" }, label .. " VRR off")
         end,
       }),
       ui.button({
@@ -343,7 +342,7 @@ local function vrr_section(conn, out)
         controlSize = "sm",
         enabled = not is_busy() and not on,
         onClick = function()
-          apply({ conn, "vrr", "on" }, conn .. " VRR on")
+          apply({ id, "vrr", "on" }, label .. " VRR on")
         end,
       }),
       ui.button({
@@ -352,21 +351,21 @@ local function vrr_section(conn, out)
         controlSize = "sm",
         enabled = not is_busy(),
         onClick = function()
-          apply({ conn, "vrr", "on", "--on-demand" }, conn .. " VRR on-demand")
+          apply({ id, "vrr", "on", "--on-demand" }, label .. " VRR on-demand")
         end,
       }),
     }),
   })
 end
 
-local function advanced_section(conn, out)
-  if edit_connector ~= conn then
+local function advanced_section(id, label, out)
+  if edit_id ~= id then
     return ui.button({
       text = "Advanced (custom mode, modeline, exact scale/position)",
       variant = "outline",
       controlSize = "sm",
       onClick = function()
-        edit_connector = conn
+        edit_id = id
         f_custom_mode = ""
         f_modeline = ""
         f_scale = fmt_scale(out.logical.scale)
@@ -393,7 +392,7 @@ local function advanced_section(conn, out)
         controlSize = "sm",
         enabled = not is_busy() and f_custom_mode ~= "",
         onClick = function()
-          apply({ conn, "custom-mode", f_custom_mode }, conn .. " custom mode " .. f_custom_mode)
+          apply({ id, "custom-mode", f_custom_mode }, label .. " custom mode " .. f_custom_mode)
         end,
       }),
     }),
@@ -420,11 +419,11 @@ local function advanced_section(conn, out)
           if #parts ~= 11 then
             return
           end
-          local tail = { conn, "modeline" }
+          local tail = { id, "modeline" }
           for _, p in ipairs(parts) do
             table.insert(tail, p)
           end
-          apply(tail, conn .. " modeline applied (live only)")
+          apply(tail, label .. " modeline applied (live only)")
         end,
       }),
     }),
@@ -444,7 +443,7 @@ local function advanced_section(conn, out)
         controlSize = "sm",
         enabled = not is_busy() and f_scale ~= "",
         onClick = function()
-          apply({ conn, "scale", f_scale }, conn .. " scale set to " .. f_scale)
+          apply({ id, "scale", f_scale }, label .. " scale set to " .. f_scale)
         end,
       }),
     }),
@@ -473,8 +472,8 @@ local function advanced_section(conn, out)
         enabled = not is_busy() and f_pos_x ~= "" and f_pos_y ~= "",
         onClick = function()
           apply(
-            { conn, "position", "set", f_pos_x, f_pos_y },
-            conn .. " position set to " .. f_pos_x .. ", " .. f_pos_y
+            { id, "position", "set", f_pos_x, f_pos_y },
+            label .. " position set to " .. f_pos_x .. ", " .. f_pos_y
           )
         end,
       }),
@@ -484,14 +483,16 @@ local function advanced_section(conn, out)
       variant = "outline",
       controlSize = "sm",
       onClick = function()
-        edit_connector = nil
+        edit_id = nil
         render()
       end,
     }),
   })
 end
 
-local function output_card(conn, out, left_name, right_name)
+-- id is the output's stable identity (what applies carry), conn its
+-- current connector name (what labels show).
+local function output_card(id, conn, out, left_id, right_id)
   local enabled = is_enabled(out)
   local title = conn
   local make_model = common.trim((out.make or "") .. " " .. (out.model or ""))
@@ -513,9 +514,9 @@ local function output_card(conn, out, left_name, right_name)
         enabled = not is_busy(),
         onChange = function()
           if enabled then
-            apply({ conn, "off" }, conn .. " disabled")
+            apply({ id, "off" }, conn .. " disabled")
           else
-            apply({ conn, "on" }, conn .. " enabled")
+            apply({ id, "on" }, conn .. " enabled")
           end
         end,
       }),
@@ -594,18 +595,18 @@ local function output_card(conn, out, left_name, right_name)
     }),
   }))
   if card_view == "modes" then
-    table.insert(children, mode_section(conn, out, current_str))
-  elseif edit_connector == conn then
-    table.insert(children, advanced_section(conn, out))
+    table.insert(children, mode_section(id, conn, out, current_str))
+  elseif edit_id == id then
+    table.insert(children, advanced_section(id, conn, out))
   else
-    table.insert(children, scale_section(conn, out))
-    table.insert(children, transform_section(conn, out))
-    table.insert(children, position_section(conn, out, left_name, right_name))
-    local vrr = vrr_section(conn, out)
+    table.insert(children, scale_section(id, conn, out))
+    table.insert(children, transform_section(id, conn, out))
+    table.insert(children, position_section(id, conn, out, left_id, right_id))
+    local vrr = vrr_section(id, conn, out)
     if vrr ~= nil then
       table.insert(children, vrr)
     end
-    table.insert(children, advanced_section(conn, out))
+    table.insert(children, advanced_section(id, conn, out))
   end
 
   return ui.column({
@@ -619,18 +620,23 @@ end
 -- ---------------------------------------------------------------------------
 -- Arrange view: drag-and-drop positioning on a pixel-stream canvas
 --
--- The panel owns the model (each enabled output's logical rect);
+-- The panel owns the model (each enabled output's logical rect),
+-- keyed by the output's stable identity, never its connector name;
 -- displays-helper's canvas mode only rasterizes the state file the
 -- panel rewrites on every pointer move. On release the drop commits
 -- through the ordinary apply path, so it lands live in niri and in
--- the config exactly like the exact-position fields do.
+-- the config exactly like the exact-position fields do. Drags are
+-- ignored while an apply is in flight: the model is built from the
+-- service's last published outputs, and dragging against a stale
+-- model while applies queue up behind it is how saved positions
+-- used to ratchet away from the layout on screen.
 -- ---------------------------------------------------------------------------
 
 local CANVAS_W, CANVAS_H = 520, 320
 local SNAP_PX = 6 -- edge-snapping distance, in canvas pixels
 
-local arrange = nil -- { rects = {conn -> {x,y,w,h}}, order = {conn...}, scale, ox, oy, minx, miny }
-local drag = nil -- { conn, grab_dx, grab_dy, start_x, start_y, moved }
+local arrange = nil -- { rects = {id -> {x,y,w,h}}, order = {id...}, conn_of, scale, ox, oy, minx, miny }
+local drag = nil -- { id, grab_dx, grab_dy, start_x, start_y, moved }
 
 local function canvas_paths()
   local dir = noctalia.pluginDataDir()
@@ -654,16 +660,16 @@ local function write_canvas_state()
     return
   end
   local rects = {}
-  for i, conn in ipairs(arrange.order) do
-    local r = arrange.rects[conn]
+  for i, id in ipairs(arrange.order) do
+    local r = arrange.rects[id]
     table.insert(rects, {
       x = int(arrange.ox + (r.x - arrange.minx) * arrange.scale),
       y = int(arrange.oy + (r.y - arrange.miny) * arrange.scale),
       w = int(r.w * arrange.scale),
       h = int(r.h * arrange.scale),
-      label = string.format("%d %s", i, conn),
+      label = string.format("%d %s", i, arrange.conn_of[id] or id),
       sub = string.format("%dx%d", int(r.w), int(r.h)),
-      active = drag ~= nil and drag.conn == conn,
+      active = drag ~= nil and drag.id == id,
     })
   end
   noctalia.writeFile(state_path, noctalia.json.encode({
@@ -685,13 +691,14 @@ end
 -- outputs only, scaled to fit the canvas with a small margin.
 local function arrange_build(outs)
   local rects, order = {}, {}
+  local ids, _, conn_of = common.sorted_ids(outs)
   local minx, miny, maxx, maxy = math.huge, math.huge, -math.huge, -math.huge
-  for _, conn in ipairs(sorted_connectors(outs)) do
-    local out = outs[conn]
+  for _, id in ipairs(ids) do
+    local out = outs[conn_of[id]]
     if is_enabled(out) then
       local L = out.logical
-      rects[conn] = { x = L.x, y = L.y, w = L.width, h = L.height }
-      table.insert(order, conn)
+      rects[id] = { x = L.x, y = L.y, w = L.width, h = L.height }
+      table.insert(order, id)
       minx = math.min(minx, L.x)
       miny = math.min(miny, L.y)
       maxx = math.max(maxx, L.x + L.width)
@@ -707,6 +714,7 @@ local function arrange_build(outs)
   arrange = {
     rects = rects,
     order = order,
+    conn_of = conn_of,
     scale = scale,
     ox = (CANVAS_W - spanx * scale) / 2,
     oy = (CANVAS_H - spany * scale) / 2,
@@ -718,12 +726,12 @@ end
 -- Snap a dragged rect's edges to the other rects' edges (left to
 -- left or right, right to right or left, same vertically) when
 -- within SNAP_PX canvas pixels.
-local function snap_position(conn, lx, ly)
-  local r = arrange.rects[conn]
+local function snap_position(id, lx, ly)
+  local r = arrange.rects[id]
   local threshold = SNAP_PX / arrange.scale
   local best_x, best_y = nil, nil
   for _, other in ipairs(arrange.order) do
-    if other ~= conn then
+    if other ~= id then
       local o = arrange.rects[other]
       for _, cand in ipairs({
         o.x - lx,
@@ -763,19 +771,19 @@ local function canvas_point(nx, ny)
 end
 
 local function on_canvas_down(nx, ny)
-  if arrange == nil then
+  if arrange == nil or is_busy() then
     return
   end
   local px, py = canvas_point(nx, ny)
   -- Topmost rect wins: later entries draw over earlier ones.
   for i = #arrange.order, 1, -1 do
-    local conn = arrange.order[i]
-    local r = arrange.rects[conn]
+    local id = arrange.order[i]
+    local r = arrange.rects[id]
     local cx = arrange.ox + (r.x - arrange.minx) * arrange.scale
     local cy = arrange.oy + (r.y - arrange.miny) * arrange.scale
     if px >= cx and px <= cx + r.w * arrange.scale and py >= cy and py <= cy + r.h * arrange.scale then
       drag = {
-        conn = conn,
+        id = id,
         grab_dx = px - cx,
         grab_dy = py - cy,
         start_x = r.x,
@@ -795,8 +803,8 @@ local function on_canvas_move(nx, ny)
   local px, py = canvas_point(nx, ny)
   local lx = arrange.minx + (px - drag.grab_dx - arrange.ox) / arrange.scale
   local ly = arrange.miny + (py - drag.grab_dy - arrange.oy) / arrange.scale
-  lx, ly = snap_position(drag.conn, lx, ly)
-  local r = arrange.rects[drag.conn]
+  lx, ly = snap_position(drag.id, lx, ly)
+  local r = arrange.rects[drag.id]
   r.x, r.y = int(lx), int(ly)
   drag.moved = true
   write_canvas_state()
@@ -809,11 +817,11 @@ local function on_canvas_up()
   local done = drag
   drag = nil
   if arrange ~= nil and done.moved then
-    local r = arrange.rects[done.conn]
+    local r = arrange.rects[done.id]
     if r ~= nil and (r.x ~= done.start_x or r.y ~= done.start_y) then
       apply(
-        { done.conn, "position", "set", tostring(r.x), tostring(r.y) },
-        done.conn .. " moved to " .. r.x .. ", " .. r.y
+        { done.id, "position", "set", tostring(r.x), tostring(r.y) },
+        (arrange.conn_of[done.id] or done.id) .. " moved to " .. r.x .. ", " .. r.y
       )
     end
   end
@@ -825,7 +833,7 @@ local function on_canvas_cancel()
     drag = nil
     return
   end
-  local r = arrange.rects[drag.conn]
+  local r = arrange.rects[drag.id]
   if r ~= nil then
     r.x, r.y = drag.start_x, drag.start_y
   end
@@ -917,10 +925,10 @@ local function arrange_view(outs)
       onPointerCancel = on_canvas_cancel,
     }))
     local summary = {}
-    for i, conn in ipairs(arrange.order) do
-      local r = arrange.rects[conn]
+    for i, id in ipairs(arrange.order) do
+      local r = arrange.rects[id]
       table.insert(summary, ui.label({
-        text = string.format("%d  %s — %d, %d", i, conn, int(r.x), int(r.y)),
+        text = string.format("%d  %s — %d, %d", i, arrange.conn_of[id] or id, int(r.x), int(r.y)),
         fontSize = 12,
         color = "on_surface_variant",
       }))
@@ -1038,42 +1046,43 @@ function render()
       fontSize = 12,
     }))
   else
-    local names = sorted_connectors(outs)
+    local ids, _, conn_of = common.sorted_ids(outs)
     -- Neighbours among enabled outputs, in position order.
     local enabled_order = {}
-    for _, n in ipairs(names) do
-      if is_enabled(outs[n]) then
-        table.insert(enabled_order, n)
+    for _, id in ipairs(ids) do
+      if is_enabled(outs[conn_of[id]]) then
+        table.insert(enabled_order, id)
       end
     end
     local neighbour = {}
-    for i, n in ipairs(enabled_order) do
-      neighbour[n] = { left = enabled_order[i - 1], right = enabled_order[i + 1] }
+    for i, id in ipairs(enabled_order) do
+      neighbour[id] = { left = enabled_order[i - 1], right = enabled_order[i + 1] }
     end
 
-    if selected_conn == nil or outs[selected_conn] == nil then
-      selected_conn = enabled_order[1] or names[1]
+    if selected_id == nil or conn_of[selected_id] == nil then
+      selected_id = enabled_order[1] or ids[1]
     end
 
     local tabs = {}
-    for _, n in ipairs(names) do
-      local conn = n
+    for _, id in ipairs(ids) do
+      local tab_id = id
       table.insert(tabs, ui.button({
-        text = conn,
-        variant = conn == selected_conn and "primary" or "outline",
+        text = conn_of[id],
+        variant = id == selected_id and "primary" or "outline",
         controlSize = "sm",
         onClick = function()
-          selected_conn = conn
+          selected_id = tab_id
           card_view = "modes"
-          edit_connector = nil
+          edit_id = nil
           render()
         end,
       }))
     end
     table.insert(children, ui.row({ gap = 6 }, tabs))
 
-    local nb = neighbour[selected_conn] or {}
-    table.insert(children, output_card(selected_conn, outs[selected_conn], nb.left, nb.right))
+    local nb = neighbour[selected_id] or {}
+    local sel_conn = conn_of[selected_id]
+    table.insert(children, output_card(selected_id, sel_conn, outs[sel_conn], nb.left, nb.right))
   end
 
   local sr = status_row()
@@ -1106,9 +1115,9 @@ function onOpen(_context)
   is_open = true
   top_view = "outputs"
   drag = nil
-  selected_conn = nil
+  selected_id = nil
   card_view = "modes"
-  edit_connector = nil
+  edit_id = nil
   issue("refresh")
   render()
 end
@@ -1117,5 +1126,5 @@ function onClose()
   is_open = false
   top_view = "outputs"
   drag = nil
-  edit_connector = nil
+  edit_id = nil
 end

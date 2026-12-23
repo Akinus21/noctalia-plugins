@@ -11,6 +11,15 @@
 -- live niri IPC call plus a config rewrite, and two at once could
 -- interleave). After every apply the outputs are re-read, so what the
 -- panel shows is always niri's ground truth, never a guess.
+--
+-- The service also runs the helper's `ensure` housekeeping at
+-- startup, before every refresh, and once a minute: Niello's
+-- niello-init syncs the stock config.kdl over the user's at every
+-- login and on a nightly timer, deleting the displays.kdl include
+-- line (the blocks themselves live in displays.kdl, which is not
+-- synced). Ensure re-adds the include, so a stomped config heals
+-- itself within a minute instead of losing the layout until the
+-- next manual fix.
 
 local common = require("./common.luau")
 local KEY = common.KEY
@@ -101,16 +110,46 @@ local function run_apply_tail(tail, note, done)
   end)
 end
 
+-- Persistence housekeeping via the helper's `ensure` (see the file
+-- header). Failures are logged, never surfaced as apply errors: the
+-- layout still works live, only restart persistence is degraded.
+local function run_ensure(done)
+  common.with_helper(function(helper)
+    if helper == nil then
+      if done then
+        done()
+      end
+      return
+    end
+    common.run_ensure(helper, function(result)
+      if result ~= nil and result.exitCode ~= 0 then
+        local err = trim((result and result.stderr) or "")
+        noctalia.log("displays: ensure failed: " .. err)
+      end
+      if done then
+        done()
+      end
+    end)
+  end)
+end
+
 -- A swap exchanges the logical positions of two outputs: two applies,
--- run back to back as one job.
+-- run back to back as one job. job.a / job.b are stable identities;
+-- the outputs JSON is keyed by connector, so resolve through the
+-- identity map first. The applies themselves carry the identities —
+-- the helper resolves them to current connectors.
 local function run_swap(job, done)
   local raw = noctalia.state.get(KEY.outputs_json)
   local outputs = nil
   if type(raw) == "string" and raw ~= "" then
     outputs = noctalia.json.decode(raw)
   end
-  local a = outputs and outputs[job.a]
-  local b = outputs and outputs[job.b]
+  local a, b = nil, nil
+  if outputs ~= nil then
+    local _, _, conn_of = common.sorted_ids(outputs)
+    a = conn_of[job.a] ~= nil and outputs[conn_of[job.a]] or nil
+    b = conn_of[job.b] ~= nil and outputs[conn_of[job.b]] or nil
+  end
   if a == nil or b == nil or a.logical == nil or b.logical == nil then
     set_error("swap needs both outputs enabled with a position")
     set_status("Swap failed.")
@@ -148,8 +187,20 @@ local function run_job(job)
   end
   if job.kind == "refresh" then
     set_busy(false)
-    do_refresh(function()
-      pump()
+    -- Repair persistence first (cheap, file-only): if niello-init
+    -- stomped the config since the last check, the include is back
+    -- before this refresh reads the outputs niri settled on.
+    run_ensure(function()
+      do_refresh(function()
+        pump()
+      end)
+    end)
+  elseif job.kind == "ensure" then
+    set_busy(false)
+    run_ensure(function()
+      do_refresh(function()
+        pump()
+      end)
     end)
   elseif job.kind == "apply" then
     run_apply_tail(job.tail, job.note or "Applied", finish)
@@ -217,18 +268,32 @@ end
 
 noctalia.setUpdateInterval(250)
 
+local ensure_ticks = 0
+local ENSURE_EVERY_TICKS = 240 -- 240 x 250 ms = once a minute
+
 function update()
   if identify_deadline ~= nil and noctalia.nowMs() >= identify_deadline then
     identify_deadline = nil
     noctalia.layer.hide("identify")
   end
+  -- Periodic persistence repair (see the file header): bounds the
+  -- damage from a mid-session niello-init sync to about a minute.
+  ensure_ticks = ensure_ticks + 1
+  if ensure_ticks >= ENSURE_EVERY_TICKS then
+    ensure_ticks = 0
+    if not busy and #queue == 0 then
+      enqueue({ kind = "ensure" })
+    end
+  end
 end
 
 -- ---------------------------------------------------------------------------
--- Startup: read the outputs once so the widget and panel have data
--- before anyone asks.
+-- Startup: repair persistence, then read the outputs once so the
+-- widget and panel have data before anyone asks.
 -- ---------------------------------------------------------------------------
 
-do_refresh(function()
-  noctalia.log("displays: engine up")
+run_ensure(function()
+  do_refresh(function()
+    noctalia.log("displays: engine up")
+  end)
 end)
