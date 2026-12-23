@@ -86,22 +86,50 @@ Two whole-setup tools sit above the output tabs:
 
 ## How persistence works
 
+Everything the plugin saves is keyed by the monitor's stable
+identity — the `Make Model Serial` string from its EDID, which is
+also how niri matches config blocks. Connector names (DP-5, DP-6,
+...) are assigned by the kernel in probe order and change between
+boots, so they are used only for live IPC and labels, never as
+saved keys. Everywhere the plugin or helper takes an output, it
+accepts either the identity or the current connector name and
+resolves to both.
+
 `displays-helper apply` runs the live `niri msg output ...` command
 first, then rewrites the output's block in the niri config:
 
-- Blocks are matched by the output's `Make Model Serial` string, or by
-  connector name (both are valid niri matchers; `surface-display.kdl`
-  uses the connector name for the laptop panel). Files included from
-  the main config are searched too; when several files hold a block
-  for the output, the last one in include order is edited, mirroring
-  niri's positional merging.
+- Plugin-owned blocks live in `~/.config/niri/displays.kdl`, which
+  the main `config.kdl` pulls in with
+  `include optional=true "./displays.kdl"`. The main config on
+  Niello systems is synced back to the stock template by
+  `niello-init` at every login (and on a nightly timer), which used
+  to delete the plugin's blocks outright — that, not connector-name
+  drift, is what ate saved layouts. `displays.kdl` is not synced, so
+  the blocks survive; only the one-line include is at risk.
+- Blocks are matched by the output's `Make Model Serial` string, or
+  by connector name (both are valid niri matchers;
+  `surface-display.kdl` uses the connector name for the laptop
+  panel). Files included from the main config are searched too; when
+  several files hold a block for the output, the last one in include
+  order is edited, mirroring niri's positional merging.
 - An output with no block anywhere gets a new block, matched by
-  make/model/serial, appended to the main `config.kdl`.
-- The edited file is backed up first (`<file>.bak-<epoch>`), and the
-  whole config is checked with `niri validate` after the write; on
-  failure the backup is restored and the apply reports the error.
+  make/model/serial, created in `displays.kdl`.
+- Setting a position persists the position niri reports back after
+  the live apply (niri can shift an output to resolve overlaps), not
+  the requested one.
+- Every edited file is backed up first (`<file>.bak-<epoch>`), and
+  the whole config is checked with `niri validate` after the write;
+  on failure the backups are restored and the apply reports the
+  error.
 - Setting a value back to automatic (mode/scale/position Auto, VRR
   off, output on) removes the corresponding key from the block.
+
+`displays-helper ensure` is the housekeeping pass behind all this:
+it creates `displays.kdl`, migrates any output blocks found in the
+main config into it (blocks already in `displays.kdl` win), and
+makes sure the include line is present. The `engine` service runs
+it at startup, before every refresh, and once a minute, so a config
+stomped by a `niello-init` sync heals itself within a minute.
 
 The panel never runs the helper itself: it issues requests through
 shared plugin state and the `engine` service executes them one at a
@@ -116,6 +144,8 @@ shows niri's ground truth.
 - Disabling the last enabled output is possible from the panel, like
   from `niri msg` directly — the config change is still written, and
   the output can be re-enabled from a TTY with `niri msg output <name> on`.
-- Helper test hooks: `DISPLAYS_NIRI_CONFIG` overrides the config path
-  and `DISPLAYS_SKIP_LIVE=1` skips the live IPC call (persistence
-  only). Both exist for testing against a copied config.
+- Helper test hooks: `DISPLAYS_NIRI_CONFIG` overrides the config
+  path, `DISPLAYS_SKIP_LIVE=1` skips the live IPC call (persistence
+  only), `DISPLAYS_OUTPUTS_JSON` feeds a canned `niri msg -j outputs`
+  document, and `DISPLAYS_SKIP_VALIDATE=1` skips the `niri validate`
+  pass. All exist for testing against a copied config.

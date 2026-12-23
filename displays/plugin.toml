@@ -1,6 +1,6 @@
 id = "akinus/displays"
 name = "Displays"
-version = "0.2.0"
+version = "0.3.0"
 plugin_api = 40
 author = "akinus"
 license = "MIT"
