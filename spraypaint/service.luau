@@ -78,7 +78,13 @@ local function is_own_output(path)
   end
   local base = path:match("([^/]+)$") or path
   local stem = base:match("^(.*)%.[^%.]+$") or base
-  return stem:sub(-12) == "-spraypaint"
+  -- "-spraypaint" is 11 characters. This check used to take the last
+  -- 12, so it never matched: the watcher happily recolored its own
+  -- recolors, generation after generation, each pass degrading the
+  -- image further (the chain of <name>-spraypaint-spraypaint... files
+  -- in the wallpaper folder, and a big part of why recolors looked
+  -- washed out in practice).
+  return stem:sub(-11) == "-spraypaint"
 end
 
 -- Decide which file to recolor. When the current wallpaper is one of
@@ -120,6 +126,18 @@ local function do_recolor(reason, override)
     return
   end
   local source = pick_source(override)
+  -- Belt and braces: never feed the CLI one of our own recolors, even
+  -- via a panel override that names one directly. Resolve to the
+  -- recorded original instead; refuse if there isn't one.
+  if is_own_output(source) then
+    local orig = stored_source()
+    if orig ~= nil and orig ~= source and noctalia.fileExists(orig) then
+      source = orig
+    else
+      set_status("Refusing to recolor a recolor.")
+      return
+    end
+  end
   if source == nil then
     set_status("No source wallpaper to recolor.")
     return
