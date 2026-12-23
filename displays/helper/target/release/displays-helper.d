@@ -1,0 +1,1 @@
+/home/hatch/workspace/noctalia-plugins-fresh/displays/helper/target/release/displays-helper: /home/hatch/workspace/noctalia-plugins-fresh/displays/helper/src/canvas.rs /home/hatch/workspace/noctalia-plugins-fresh/displays/helper/src/main.rs

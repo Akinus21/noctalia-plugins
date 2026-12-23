@@ -1,6 +1,6 @@
 --!nonstrict
--- Spray Paint: bar widget showing watcher status.
--- Reads shared state written by the watcher service (service.luau):
+-- Spray Paint: bar widget showing service status.
+-- Reads shared state written by the service (service.luau):
 -- daemon_running (automatic recoloring armed) and last_output.
 -- Left-click is bound to open the control panel via widget.actions; the
 -- script's onClick is a safety net for anyone who clears the binding.

@@ -1,33 +1,46 @@
 --!nonstrict
--- Spray Paint: watcher service.
+-- Spray Paint: service.
 --
 -- This service is the plugin's engine: it starts with the shell (no
--- panel needs to be opened), resolves the akspraypaint CLI, and watches
--- the Noctalia palette (colors.json) and the current wallpaper. When the
--- theme changes it recolors the current wallpaper — palette from
--- Noctalia, recolor by the CLI — and drops the fresh file into the
--- active Noctalia wallpaper directory (noctalia.wallpaperDirectory()),
--- with that directory as the CLI's working directory.
+-- panel needs to be opened), resolves the akspraypaint CLI, runs the
+-- panel's jobs, and does one catch-up recolor at shell start.
 --
--- When the "auto_apply" setting is on, a finished recolor is also
--- applied as the wallpaper (via `noctalia msg wallpaper-set`); with it
--- off, the dropped file waits in the wallpaper folder to be picked
--- from the wallpaper panel, as before.
+-- Theme changes are NOT watched by this service. Noctalia's own
+-- theme-change hooks (colors_changed and theme_mode_changed) run
+-- the orchestrator script this plugin installs at
+-- ~/.local/bin/noctalia-recolor-apply, which recolors the wallpaper
+-- through the CLI and the web app icons through
+-- `ingot autocolor apply`. The service keeps the hook entries in
+-- step with the "enable_daemon" setting: present while automatic
+-- recoloring is on, removed when it is turned off.
 --
--- The control panel issues jobs through the shared "request" state key;
--- this service is the only entry that runs the CLI.
+-- (Up to 1.3.2 this service polled colors.json every 3s and diffed
+-- its content in memory. That watcher could not see mode flips at
+-- all — the palette file the template renders carries the same
+-- values in light and dark mode — and its baseline reset on every
+-- plugin reload, so a change landing during a reload was silently
+-- swallowed; the recolors that did fire were mostly this service's
+-- own startup catch-up after each reload.)
+--
+-- A recolor drops the fresh file into the active Noctalia
+-- wallpaper directory (noctalia.wallpaperDirectory()), with that
+-- directory as the CLI's working directory. When the "auto_apply"
+-- setting is on, a finished recolor is also applied as the
+-- wallpaper (via `noctalia msg wallpaper-set`); with it off, the
+-- dropped file waits in the wallpaper folder to be picked from
+-- the wallpaper panel, as before.
+--
+-- The control panel issues jobs through the shared "request" state
+-- key; this service is the only entry that runs the CLI.
 
 local common = require("./common.luau")
 local KEY = common.KEY
-
-local COLORS_PATH = noctalia.expandPath("~/.config/noctalia/colors.json")
 
 local busy = false
 local initial_done = false
 local startup_pending = false -- startup recolor waits for outputs
 local pending_ticks = 0
-local last_colors = nil -- last seen colors.json content
-local last_wp = nil -- last seen current-wallpaper path
+local sync_hooks -- forward declaration; defined in the hooks section
 
 local function set_status(msg)
   noctalia.state.set(KEY.status, msg)
@@ -318,6 +331,7 @@ end
 
 noctalia.state.watch(KEY.auto, function()
   publish_running()
+  sync_hooks(auto_enabled())
 end)
 
 -- The Settings page owns the persistent default. onConfigChanged can
@@ -336,28 +350,266 @@ function onConfigChanged()
 end
 
 -- ----------------------------------------------------------------
--- Watch loop: palette changes and wallpaper changes
+-- Theme hooks: the orchestrator script + Noctalia hook entries
+-- ----------------------------------------------------------------
+--
+-- The script below is the single trigger path for automatic
+-- recolors. It is written to ~/.local/bin/noctalia-recolor-apply
+-- and registered in Noctalia's hooks settings for the
+-- colors_changed and theme_mode_changed events while automatic
+-- recoloring is on. It recolors the wallpaper via the
+-- akspraypaint CLI and the web app icons via
+-- `ingot autocolor apply`, logging to
+-- ~/.local/state/noctalia/recolor-apply.log.
+
+local HOOK_SCRIPT_PATH = noctalia.expandPath("~/.local/bin/noctalia-recolor-apply")
+local HOOK_EVENTS = { "colors_changed", "theme_mode_changed" }
+
+local HOOK_SCRIPT = [==[#!/bin/sh
+# noctalia-recolor-apply — recolor the wallpaper and the web app
+# icons to the active Noctalia theme.
+#
+# Run by Noctalia's own theme-change hooks (hooks.colors_changed
+# and hooks.theme_mode_changed in settings.toml). The SprayPaint
+# plugin (akinus/spraypaint) writes this file and keeps the hook
+# entries in step with its "enable_daemon" setting; see that
+# plugin's service.luau. Self-contained on purpose: it talks to
+# the shell only through `noctalia msg` and to the recolor
+# engines only through their CLIs, so it works with every panel
+# and window closed.
+set -u
+PATH="$HOME/.local/bin:/home/linuxbrew/.linuxbrew/bin:/usr/local/bin:/usr/bin:/bin"
+export PATH
+
+STATE="$HOME/.local/state/noctalia"
+LOG="$STATE/recolor-apply.log"
+SETTINGS="$STATE/settings.toml"
+DATA="$STATE/plugins/data/akinus/spraypaint"
+COLORS="$HOME/.config/noctalia/colors.json"
+mkdir -p "$STATE"
+
+log() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>"$LOG"; }
+
+# One run at a time: a theme switch that also flips the mode
+# fires both hooks together.
+LOCK="$STATE/recolor-apply.lock"
+if ! mkdir "$LOCK" 2>/dev/null; then
+  log "skip: another run is in progress"
+  exit 0
+fi
+trap 'rmdir "$LOCK" 2>/dev/null' EXIT
+
+# Master switch: the plugin's persisted enable_daemon setting.
+# (The plugin also removes the hook entries when it is turned
+# off; this guards a leftover hook entry after the plugin is
+# removed.)
+plugin_setting() {
+  awk -v key="$1" '
+    /^\[plugin_settings\."akinus\/spraypaint"\]/ { in_sec = 1; next }
+    /^\[/ { in_sec = 0 }
+    in_sec && $0 ~ "^" key " = " { sub("^" key " = ", ""); print; exit }
+  ' "$SETTINGS" 2>/dev/null
+}
+if [ "$(plugin_setting enable_daemon)" != "true" ]; then
+  log "skip: spraypaint enable_daemon is off"
+  exit 0
+fi
+
+# A hook can fire a moment before the palette file lands; if
+# colors.json is clearly older than this run, give it a short
+# grace period to catch up.
+now=$(date +%s)
+mt=$(stat -c %Y "$COLORS" 2>/dev/null || echo 0)
+waited=0
+while [ "$mt" -lt $((now - 3)) ] && [ "$waited" -lt 6 ]; do
+  sleep 0.5
+  waited=$((waited + 1))
+  mt=$(stat -c %Y "$COLORS" 2>/dev/null || echo 0)
+done
+
+# --- wallpaper ---------------------------------------------------
+NOCTALIA=$(command -v noctalia || true)
+CLI=$(command -v akspraypaint || true)
+if [ -n "$NOCTALIA" ] && [ -n "$CLI" ]; then
+  CUR=$("$NOCTALIA" msg wallpaper-get 2>/dev/null | head -1)
+  BASE=""
+  case "$CUR" in
+    *-spraypaint.*)
+      # Our own recolor is showing: recolor its original,
+      # never the recolor itself.
+      if [ -s "$DATA/source.txt" ]; then
+        BASE=$(cat "$DATA/source.txt")
+      fi
+      if [ -z "$BASE" ] || [ ! -f "$BASE" ]; then
+        # Mechanical fallback: strip -spraypaint suffixes.
+        d=${CUR%/*}; b=${CUR##*/}; stem=${b%.*}; ext=${b##*.}
+        while [ "${stem%-spraypaint}" != "$stem" ]; do
+          stem=${stem%-spraypaint}
+        done
+        BASE="$d/$stem.$ext"
+      fi
+      ;;
+    *) BASE=$CUR ;;
+  esac
+  case "$BASE" in
+    *-spraypaint.*)
+      log "wallpaper: refusing to recolor a recolor ($BASE)"
+      BASE=""
+      ;;
+  esac
+  if [ -n "$BASE" ] && [ -f "$BASE" ]; then
+    WPDIR=${BASE%/*}
+    OUT=$(cd "$WPDIR" && "$CLI" run --wallpaper "$BASE" --output-dir "$WPDIR" --no-apply 2>>"$LOG" | tail -1)
+    if [ -n "$OUT" ] && [ -f "$OUT" ]; then
+      mkdir -p "$DATA"
+      printf '%s' "$BASE" >"$DATA/source.txt"
+      if [ "$(plugin_setting auto_apply)" = "true" ]; then
+        if "$NOCTALIA" msg wallpaper-set "$OUT" >/dev/null 2>&1; then
+          log "wallpaper: recolored $BASE -> $OUT and applied"
+        else
+          log "wallpaper: recolored $BASE -> $OUT; APPLY FAILED"
+        fi
+      else
+        log "wallpaper: recolored $BASE -> $OUT (auto_apply off, not applied)"
+      fi
+    else
+      log "wallpaper: akspraypaint run produced no output for $BASE"
+    fi
+  else
+    log "wallpaper: no base wallpaper resolved (current: $CUR)"
+  fi
+else
+  log "wallpaper: skipped (noctalia or akspraypaint not found)"
+fi
+
+# --- web app icons ------------------------------------------------
+# Last on purpose: a successful apply restarts the shell
+# (Noctalia only re-reads an icon across a shell restart), and
+# that restart can cut this script's own logging short.
+INGOT=$(command -v ingot || true)
+if [ -n "$INGOT" ]; then
+  MSG=$("$INGOT" autocolor apply 2>&1)
+  case "$MSG" in
+    *"auto color is not enabled"*) log "icons: skipped (ingot auto color off)" ;;
+    *) log "icons: $MSG" ;;
+  esac
+else
+  log "icons: skipped (ingot not found)"
+fi
+log "done"
+]==]
+
+local function install_hook_script()
+  if noctalia.readFile(HOOK_SCRIPT_PATH) ~= HOOK_SCRIPT then
+    local dir = HOOK_SCRIPT_PATH:match("^(.*)/[^/]+$")
+    if dir ~= nil then
+      noctalia.mkdirAll(dir)
+    end
+    noctalia.writeFile(HOOK_SCRIPT_PATH, HOOK_SCRIPT)
+    noctalia.runAsync({ "chmod", "+x", HOOK_SCRIPT_PATH }, function() end)
+  end
+end
+
+-- Resolve the noctalia binary the same way common.apply_wallpaper
+-- does (the plugin sandbox PATH is not the user's PATH).
+local function noctalia_bin(done)
+  noctalia.runAsync({
+    "sh", "-c",
+    "command -v noctalia 2>/dev/null || for d in /usr/bin /usr/local/bin \"$HOME/.local/bin\" /home/linuxbrew/.linuxbrew/bin; do if [ -x \"$d/noctalia\" ]; then echo \"$d/noctalia\"; break; fi; done",
+  }, function(result)
+    local bin = nil
+    if result ~= nil and result.stdout ~= nil then
+      local p = (result.stdout:gsub("%s+$", ""))
+      if p ~= "" then
+        bin = p
+      end
+    end
+    done(bin)
+  end)
+end
+
+local function parse_hook_entries(stdout)
+  local entries = {}
+  for s in (stdout or ""):gmatch('"([^"]*)"') do
+    entries[#entries + 1] = s
+  end
+  return entries
+end
+
+local function hooks_value(entries)
+  local parts = {}
+  for i, e in ipairs(entries) do
+    parts[i] = '"' .. e .. '"'
+  end
+  return "[" .. table.concat(parts, ", ") .. "]"
+end
+
+-- Bring the hook entries in line with `want`, preserving any
+-- other commands the user has on the same events.
+sync_hooks = function(want)
+  noctalia_bin(function(bin)
+    if bin == nil then
+      noctalia.log("spraypaint: cannot sync theme hooks: noctalia binary not found")
+      return
+    end
+    if want then
+      install_hook_script()
+    end
+    for _, ev in ipairs(HOOK_EVENTS) do
+      local key = "hooks." .. ev
+      noctalia.runAsync({ bin, "msg", "config-get", key }, function(res)
+        local entries = parse_hook_entries(res and res.stdout)
+        local has = false
+        local kept = {}
+        for _, e in ipairs(entries) do
+          if e == HOOK_SCRIPT_PATH then
+            has = true
+          else
+            kept[#kept + 1] = e
+          end
+        end
+        local changed = false
+        if want and not has then
+          kept[#kept + 1] = HOOK_SCRIPT_PATH
+          changed = true
+        elseif not want and has then
+          changed = true
+        end
+        if changed then
+          noctalia.runAsync({ bin, "msg", "config-set", key, hooks_value(kept) }, function(r2)
+            if r2 ~= nil and r2.exitCode == 0 then
+              noctalia.log("spraypaint: theme hook " .. ev .. (want and " installed" or " removed"))
+            else
+              noctalia.log("spraypaint: theme hook " .. ev .. " sync FAILED")
+            end
+          end)
+        end
+      end)
+    end
+  end)
+end
+
+-- ----------------------------------------------------------------
+-- Startup catch-up (the only recolor this service still runs on
+-- its own; theme changes arrive through the hooks above)
 -- ----------------------------------------------------------------
 
 function update()
-  local content = noctalia.readFile(COLORS_PATH)
-  local wp = common.current_wallpaper()
-
   if not initial_done then
     initial_done = true
-    last_colors = content
-    last_wp = wp
     publish_running()
-    -- Run the flow once at shell start so a fresh recolor is waiting in
-    -- the wallpaper folder — but outputs may not be enumerated yet this
-    -- early, in which case the current wallpaper is not resolvable and
-    -- the recolor would use the fallback source. Defer to the first
-    -- tick that can see a wallpaper (bounded: ~15s, then fall back).
+    -- Run the flow once at shell start so a fresh recolor is
+    -- waiting in the wallpaper folder — but outputs may not be
+    -- enumerated yet this early, in which case the current
+    -- wallpaper is not resolvable and the recolor would use the
+    -- fallback source. Defer to the first tick that can see a
+    -- wallpaper (bounded: ~15s, then fall back).
     startup_pending = auto_enabled()
     return
   end
 
   if startup_pending then
+    local wp = common.current_wallpaper()
     if wp ~= nil or pending_ticks >= 5 then
       startup_pending = false
       if auto_enabled() then
@@ -367,19 +619,6 @@ function update()
       pending_ticks = pending_ticks + 1
     end
   end
-
-  local theme_changed = content ~= nil and last_colors ~= nil and content ~= last_colors
-  if content ~= nil then
-    last_colors = content
-  end
-  local wp_changed = wp ~= nil and last_wp ~= nil and wp ~= last_wp and not is_own_output(wp)
-  if wp ~= nil then
-    last_wp = wp
-  end
-
-  if (theme_changed or wp_changed) and auto_enabled() then
-    do_recolor(theme_changed and "theme change" or "wallpaper change")
-  end
 end
 
 function onExit(_signal, _reason)
@@ -387,15 +626,17 @@ function onExit(_signal, _reason)
   noctalia.state.set(KEY.busy, false)
 end
 
--- Startup: publish state and resolve the CLI up front so the panel and
--- the widget are truthful from the first second.
+-- Startup: publish state, sync the theme hooks with the auto
+-- setting, and resolve the CLI up front so the panel and the
+-- widget are truthful from the first second.
 publish_running()
 set_busy(false)
+sync_hooks(auto_enabled())
 common.with_cli(function(cli)
   if cli ~= nil then
-    noctalia.log("spraypaint: watcher service up, CLI at " .. cli)
+    noctalia.log("spraypaint: service up, CLI at " .. cli)
   else
-    noctalia.log("spraypaint: watcher service up, akspraypaint NOT found")
+    noctalia.log("spraypaint: service up, akspraypaint NOT found")
     set_error("akspraypaint not found")
     set_status("akspraypaint is not installed.")
   end

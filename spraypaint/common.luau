@@ -1,5 +1,5 @@
 --!nonstrict
--- Spray Paint: helpers shared by the watcher service and the control panel.
+-- Spray Paint: helpers shared by the service and the control panel.
 --
 -- Each entry runs in its own Luau VM and gets its own copy of this module;
 -- cross-entry communication goes through noctalia.state under the keys

@@ -1,7 +1,7 @@
 --!nonstrict
 -- Spray Paint: control panel.
 --
--- A thin view over the watcher service (service.luau): everything the
+-- A thin view over the service (service.luau): everything the
 -- panel shows comes from shared plugin state, and every job it starts is
 -- a request the service executes. The panel itself never runs the CLI
 -- for mutations and never starts daemons. Recolored files are dropped
