@@ -529,8 +529,14 @@ local function noctalia_bin(done)
 end
 
 local function parse_hook_entries(stdout)
+  -- config-get renders TOML arrays with single-quoted strings
+  -- (and double-quoted ones appear if the file was written that
+  -- way); accept both so an already-installed entry is seen.
   local entries = {}
   for s in (stdout or ""):gmatch('"([^"]*)"') do
+    entries[#entries + 1] = s
+  end
+  for s in (stdout or ""):gmatch("'([^']*)'") do
     entries[#entries + 1] = s
   end
   return entries
