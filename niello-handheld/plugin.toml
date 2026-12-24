@@ -1,6 +1,6 @@
 id = "akinus/niello-handheld"
 name = "Niello Handheld"
-version = "0.2.1"
+version = "0.2.2"
 plugin_api = 28
 author = "akinus"
 license = "GPL-3.0-or-later"
@@ -46,6 +46,6 @@ position = "center"
 id = "keybinds"
 entry = "keybinds.luau"
 width = 880
-height = 680
+height = 760
 placement = "floating"
 position = "center"
