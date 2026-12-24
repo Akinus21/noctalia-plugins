@@ -66,7 +66,7 @@ local function group_section(name)
       table.insert(items, ui.button({
         text = text,
         variant = r.id == sel and "filled" or "outline",
-        controlSize = "sm",
+        controlSize = "md",
         onClick = "onPick:" .. r.id,
       }))
     end
@@ -115,11 +115,13 @@ local function list_tree()
     ui.row({ gap = 8 }, {
       ui.column({ gap = 4 }, {
         group_section("System"),
-        group_section("Face"),
         group_section("D-Pad"),
       }),
       ui.column({ gap = 4 }, {
+        group_section("Face"),
         group_section("Shoulders"),
+      }),
+      ui.column({ gap = 4 }, {
         group_section("Sticks"),
       }),
     }),
@@ -192,7 +194,7 @@ local function action_row(actions)
     table.insert(btns, ui.button({
       text = a[1],
       variant = "outline",
-      controlSize = "sm",
+      controlSize = "md",
       onClick = "onAction:" .. a[2],
     }))
   end
