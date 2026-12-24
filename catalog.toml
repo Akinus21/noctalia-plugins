@@ -100,8 +100,8 @@ rev = "d73ece851561807231c04df7f6893518949df493"
 [[plugin]]
 id = "akinus/niello-handheld"
 name = "Niello Handheld"
-version = "0.2.1"
-updated_at = 1798130206
+version = "0.2.2"
+updated_at = 1798130322
 added_at = 1797971084
 author = "akinus"
 license = "GPL-3.0-or-later"
