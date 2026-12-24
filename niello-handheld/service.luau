@@ -2,10 +2,12 @@
 -- Niello Handheld: engine service.
 --
 -- Owns every tongs CLI invocation for the plugin. Polls
--- `tongs state` for mode / TDP / battery, builds the launcher tile
--- list from desktop entries, maintains the running-window list from
--- `tongs windows`, and executes panel requests (launch, focus, TDP,
--- refresh, Wi-Fi, brightness, lock, PIN) serially.
+-- `tongs state` for mode / TDP / battery and executes panel
+-- requests (TDP, refresh, Wi-Fi, brightness, lock, OSK, keybinds,
+-- PIN) serially. The custom tile launcher was removed Dec 24,
+-- 2026 (spec 8.1 as amended): Guide opens Noctalia's stock
+-- launcher, driven by Tongs, so the service no longer builds
+-- tiles or polls windows.
 
 local common = require("./common.luau")
 local KEY = common.KEY
@@ -55,22 +57,6 @@ local function poll_state()
     if kv.tdp_w ~= nil then noctalia.state.set(KEY.tdp_w, kv.tdp_w) end
     if kv.on_ac ~= nil then noctalia.state.set(KEY.on_ac, kv.on_ac) end
     if kv.battery_pct ~= nil then noctalia.state.set(KEY.battery, kv.battery_pct) end
-  end)
-end
-
-local function poll_windows()
-  noctalia.runAsync({ "tongs", "windows" }, function(result)
-    if result == nil or result.stdout == nil then
-      return
-    end
-    local wins = {}
-    for line in result.stdout:gmatch("[^\n]+") do
-      local id, app, title = line:match("^(%d+)\t([^\t]*)\t(.*)$")
-      if id ~= nil then
-        table.insert(wins, { id = tonumber(id), app_id = app, title = title })
-      end
-    end
-    noctalia.state.set(KEY.windows, wins)
   end)
 end
 
@@ -164,47 +150,6 @@ local function capture_start(spec)
 end
 
 -- ----------------------------------------------------------------
--- Launcher tiles from desktop entries
--- ----------------------------------------------------------------
-
--- Pinned first row: the launchers, when installed (spec 8.1).
-local PINNED_SECTION = {
-  ["com.valvesoftware.Steam"] = "games",
-  ["com.heroicgameslauncher.hgl"] = "games",
-  ["net.lutris.Lutris"] = "games",
-}
-
-local function build_tiles()
-  -- The id extraction happens in the shell command, not in this
-  -- callback: the async callback runs under a small CPU budget,
-  -- and the original per-line path:match over ~75 desktop files
-  -- exceeded it at every startup ("script callback 'async command
-  -- callback' exceeded its CPU budget"), so the tiles state was
-  -- never set and the launcher showed no Apps/Games sections
-  -- (fixed Dec 23, 2026). The poll loop retries while the tiles
-  -- state is unset, so a budget kill self-heals on a later pass.
-  noctalia.runAsync({
-    "sh", "-c",
-    "for d in /usr/share/applications /var/lib/flatpak/exports/share/applications \"$HOME/.local/share/flatpak/exports/share/applications\" \"$HOME/.local/share/applications\"; do [ -d \"$d\" ] || continue; for f in \"$d\"/*.desktop; do [ -e \"$f\" ] || continue; b=${f##*/}; echo \"${b%.desktop}\"; done; done | sort -u",
-  }, function(result)
-    if result == nil or result.stdout == nil then
-      return
-    end
-    local tiles = {}
-    for id in result.stdout:gmatch("[^\n]+") do
-      -- Name= parsing is done by a follow-up probe only for the
-      -- pinned launchers in v1; other tiles show their desktop id
-      -- until the on-device pass replaces this with a tongs-side
-      -- desktop entry parser (spec 8.1 time-box, M4).
-      table.insert(tiles, { id = id, name = id, section = PINNED_SECTION[id] or "apps" })
-    end
-    if #tiles > 0 then
-      noctalia.state.set(KEY.tiles, tiles)
-    end
-  end)
-end
-
--- ----------------------------------------------------------------
 -- Request execution (panel -> service, serial)
 -- ----------------------------------------------------------------
 
@@ -224,16 +169,11 @@ local function run_next()
       set_error(trim((result.stderr or "") .. " " .. (result.stdout or "")))
     end
     poll_state()
-    poll_windows()
     poll_binds()
     run_next()
   end
   local kind = req.kind
-  if kind == "launch" and type(req.id) == "string" then
-    noctalia.runAsync({ "gtk-launch", req.id }, done)
-  elseif kind == "focus" and type(req.id) == "number" then
-    noctalia.runAsync({ "tongs", "focus", tostring(req.id) }, done)
-  elseif kind == "tdp" and type(req.profile) == "string" then
+  if kind == "tdp" and type(req.profile) == "string" then
     noctalia.runAsync({ "tongs", "hw", "set-tdp", req.profile }, done)
   elseif kind == "refresh" and type(req.hz) == "number" then
     noctalia.runAsync({ "tongs", "set-refresh", tostring(req.hz) }, done)
@@ -336,21 +276,15 @@ end)
 -- ----------------------------------------------------------------
 
 poll_state()
-poll_windows()
 poll_binds()
-build_tiles()
 set_status("Niello Handheld engine running")
 
 -- Poll on a slow timer via a self-rescheduling async sleep.
 local function loop()
   noctalia.runAsync({ "sleep", "5" }, function()
     poll_state()
-    poll_windows()
     if noctalia.state.get(KEY.binds) == nil then
       poll_binds()
-    end
-    if noctalia.state.get(KEY.tiles) == nil then
-      build_tiles()
     end
     loop()
   end)

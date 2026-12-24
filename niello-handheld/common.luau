@@ -14,8 +14,6 @@ M.KEY = {
   tdp_w = "tdp_w",             -- string: current watts, "-1" = unknown
   on_ac = "on_ac",             -- string: "true" | "false"
   battery = "battery",         -- string: percent
-  tiles = "tiles",             -- table: launcher tiles built by the service
-  windows = "windows",         -- table: running windows for the launcher
   binds = "binds",             -- table: keybind rows built by the service (spec 8.7)
   bind_sel = "bind_sel",       -- string: control id selected in the keybind surface
   bind_msg = "bind_msg",       -- string: last keybind action result
