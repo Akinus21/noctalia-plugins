@@ -106,6 +106,6 @@ added_at = 1797971084
 author = "akinus"
 license = "GPL-3.0-or-later"
 icon = "gamepad-2"
-description = "Gamepad-first shell surfaces for Niello Handheld: launcher, quick settings, keybinds, PIN unlock. Backend: Tongs."
+description = "Gamepad-first shell surfaces for Niello Handheld: quick settings, keybinds, PIN unlock. Backend: Tongs."
 plugin_api = 28
 tags = ["system", "panel", "gaming", "launcher", "niri"]
