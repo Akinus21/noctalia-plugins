@@ -64,7 +64,7 @@ local function build_tree()
   table.insert(rows, ui.row({ gap = 8, padding = 4 }, {
     ui.button({ text = "Delete", variant = "outline", onClick = "onDelete" }),
     digit_btn("0"),
-    ui.button({ text = "Unlock", variant = "filled", onClick = "onSubmit" }),
+    ui.button({ text = "Unlock", variant = "default", onClick = "onSubmit" }),
   }))
   table.insert(rows, ui.button({
     text = "Use password instead",

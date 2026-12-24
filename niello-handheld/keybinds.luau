@@ -82,7 +82,7 @@ local function group_section(name, acc)
       end
       table.insert(acc, ui.button({
         text = text,
-        variant = (r.id == sel or nav.is_current("onPick:" .. r.id)) and "filled" or "outline",
+        variant = (r.id == sel or nav.is_current("onPick:" .. r.id)) and "default" or "outline",
         controlSize = "md",
         onClick = "onPick:" .. r.id,
       }))
@@ -130,9 +130,9 @@ local function list_tree()
       ui.label({ text = "Shell profile", color = "on_surface_variant" }),
     }),
     ui.row({ gap = 8 }, {
-      ui.button({ text = "Assign by press", variant = "filled", controlSize = "md", onClick = "onAssignByPress" }),
-      ui.button({ text = "Find by press", variant = nav.is_current("onFindByPress") and "filled" or "outline", controlSize = "md", onClick = "onFindByPress" }),
-      ui.button({ text = "Reset to defaults", variant = nav.is_current("onReset") and "filled" or "outline", controlSize = "md", onClick = "onReset" }),
+      ui.button({ text = "Assign by press", variant = "default", controlSize = "md", onClick = "onAssignByPress" }),
+      ui.button({ text = "Find by press", variant = nav.is_current("onFindByPress") and "default" or "outline", controlSize = "md", onClick = "onFindByPress" }),
+      ui.button({ text = "Reset to defaults", variant = nav.is_current("onReset") and "default" or "outline", controlSize = "md", onClick = "onReset" }),
     }),
     ui.row({ gap = 8 }, {
       ui.column({ gap = 4 }, left),
@@ -211,7 +211,7 @@ local function action_row(actions)
   for _, a in ipairs(actions) do
     table.insert(btns, ui.button({
       text = a[1],
-      variant = nav.is_current("onAction:" .. a[2]) and "filled" or "outline",
+      variant = nav.is_current("onAction:" .. a[2]) and "default" or "outline",
       controlSize = "md",
       onClick = "onAction:" .. a[2],
     }))
@@ -262,14 +262,14 @@ local function actions_tree()
   if not press_mode then
     table.insert(bottom, ui.button({
       text = "Unbind",
-      variant = nav.is_current("onAction:none") and "filled" or "outline",
+      variant = nav.is_current("onAction:none") and "default" or "outline",
       controlSize = "md",
       onClick = "onAction:none",
     }))
   end
   table.insert(bottom, ui.button({
     text = "Back",
-    variant = "filled",
+    variant = "default",
     controlSize = "md",
     onClick = "onBack",
   }))
@@ -293,7 +293,7 @@ local function capture_tree()
       wrap = true,
       maxWidth = 500,
     }),
-    ui.button({ text = "Cancel", variant = nav.is_current("onCaptureCancel") and "filled" or "outline", controlSize = "md", onClick = "onCaptureCancel" }),
+    ui.button({ text = "Cancel", variant = nav.is_current("onCaptureCancel") and "default" or "outline", controlSize = "md", onClick = "onCaptureCancel" }),
   })
 end
 

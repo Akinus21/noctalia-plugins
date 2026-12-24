@@ -52,7 +52,7 @@ local function tdp_row()
   local function btn(name, label)
     return ui.button({
       text = label .. (cur == name and " *" or ""),
-      variant = (cur == name or nav.is_current("onTdp:" .. name)) and "filled" or "outline",
+      variant = (cur == name or nav.is_current("onTdp:" .. name)) and "default" or "outline",
       controlSize = "md",
       onClick = "onTdp:" .. name,
     })
@@ -72,7 +72,7 @@ local function refresh_row()
   local function btn(hz)
     return ui.button({
       text = hz,
-      variant = nav.is_current("onRefresh:" .. hz) and "filled" or "outline",
+      variant = nav.is_current("onRefresh:" .. hz) and "default" or "outline",
       onClick = "onRefresh:" .. hz,
     })
   end
@@ -91,7 +91,7 @@ local function system_row()
   local function btn(label, spec)
     return ui.button({
       text = label,
-      variant = nav.is_current(spec) and "filled" or "outline",
+      variant = nav.is_current(spec) and "default" or "outline",
       onClick = spec,
     })
   end
