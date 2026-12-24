@@ -61,6 +61,11 @@ action reports an error in the quick panel status line.
 - Show label (`show_label`): show mode and TDP as text next to the
   bar widget icon.
 
-Known v1 limits (device iteration, M4): the OSD for TDP changes
-uses the quick panel status line rather than a dedicated
-transient surface.
+OSD: volume and brightness pop Noctalia's own OSD via the niri
+hardware-key binds. TDP, refresh-rate and Wi-Fi changes from
+the quick panel pop the same centre-top OSD through the custom
+kind (`noctalia msg osd-show`, gated by `[osd.kinds] custom` in
+Niello's shipped Noctalia settings): the service shows the TDP
+popup only after the follow-up `tongs state` poll reports the
+requested profile, so it carries the wattage actually applied.
+The quick panel status line remains as the persistent record.

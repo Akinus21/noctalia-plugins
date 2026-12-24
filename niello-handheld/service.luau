@@ -45,6 +45,34 @@ end
 -- State polling
 -- ----------------------------------------------------------------
 
+-- OSD (handheld spec): volume and brightness already pop
+-- Noctalia's own OSD via the niri hardware-key binds; TDP and
+-- refresh-rate changes go through the custom OSD kind instead
+-- (`noctalia msg osd-show <icon> <value>`, Noctalia v5.6.0 IPC,
+-- gated by [osd.kinds] custom = true in Niello's shipped
+-- Noctalia settings). The IPC form is used rather than
+-- noctalia.osd.show because that plugin API requires
+-- plugin_api >= 39 and this plugin declares 28.
+-- For TDP the popup waits for the follow-up state poll so it
+-- can show the wattage Tongs actually applied, not the value
+-- the panel asked for; it only fires when the polled profile
+-- matches the requested one, and expires after a few polls so
+-- a dead daemon cannot surface a stale popup later. The quick
+-- panel status line stays as the fallback record either way.
+local osd_pending_profile = nil
+local osd_pending_polls = 0
+
+local function show_osd(icon, value)
+  noctalia.runAsync({ "noctalia", "msg", "osd-show", icon, value }, function() end)
+end
+
+local TDP_LABELS = {
+  silent = "Silent",
+  performance = "Performance",
+  turbo = "Turbo",
+  ["turbo-ac"] = "Turbo AC",
+}
+
 local function poll_state()
   noctalia.runAsync({ "tongs", "state" }, function(result)
     if result == nil or result.stdout == nil then
@@ -57,6 +85,20 @@ local function poll_state()
     if kv.tdp_w ~= nil then noctalia.state.set(KEY.tdp_w, kv.tdp_w) end
     if kv.on_ac ~= nil then noctalia.state.set(KEY.on_ac, kv.on_ac) end
     if kv.battery_pct ~= nil then noctalia.state.set(KEY.battery, kv.battery_pct) end
+    if osd_pending_profile ~= nil then
+      osd_pending_polls = osd_pending_polls + 1
+      if kv.tdp_profile == osd_pending_profile then
+        local label = TDP_LABELS[osd_pending_profile] or osd_pending_profile
+        local text = "TDP: " .. label
+        if kv.tdp_w ~= nil and kv.tdp_w ~= "-1" and kv.tdp_w ~= "" then
+          text = text .. " (" .. kv.tdp_w .. "W)"
+        end
+        osd_pending_profile = nil
+        show_osd("gauge", text)
+      elseif osd_pending_polls >= 4 then
+        osd_pending_profile = nil
+      end
+    end
   end)
 end
 
@@ -171,16 +213,31 @@ local function run_next()
   local req = pending
   pending = nil
   busy = true
+  local kind = req.kind
   local function done(result)
     busy = false
-    if result ~= nil and result.code ~= nil and result.code ~= 0 then
+    local failed = result ~= nil and result.code ~= nil and result.code ~= 0
+    if failed then
       set_error(trim((result.stderr or "") .. " " .. (result.stdout or "")))
+    elseif kind == "tdp" and type(req.profile) == "string" then
+      -- Arm the OSD; poll_state fires it with the applied
+      -- wattage once the daemon reports the new profile.
+      osd_pending_profile = req.profile
+      osd_pending_polls = 0
+    elseif kind == "wifi" and type(req.on) == "boolean" then
+      -- The service drives nmcli directly, so Noctalia's own
+      -- Wi-Fi OSD never fires; show the custom popup instead.
+      show_osd(req.on and "wifi" or "wifi-off", req.on and "Wi-Fi on" or "Wi-Fi off")
+    elseif kind == "refresh" and type(req.hz) == "number" then
+      -- tongs state does not report the refresh rate, so this
+      -- popup uses the requested rate; the command's exit code
+      -- is the success signal.
+      show_osd("refresh", "Refresh rate: " .. tostring(req.hz) .. " Hz")
     end
     poll_state()
     poll_binds()
     run_next()
   end
-  local kind = req.kind
   if kind == "tdp" and type(req.profile) == "string" then
     noctalia.runAsync({ "tongs", "hw", "set-tdp", req.profile }, done)
   elseif kind == "refresh" and type(req.hz) == "number" then
