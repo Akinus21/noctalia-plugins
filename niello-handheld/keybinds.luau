@@ -52,10 +52,15 @@ end
 -- List view
 -- ----------------------------------------------------------------
 
-local function group_section(name)
-  local items = {
-    ui.label({ text = name, color = "primary" }),
-  }
+-- Appends a group's label and buttons directly into `acc`.
+-- The section is NOT wrapped in its own column: on device,
+-- buttons nested five containers deep (root column -> row ->
+-- column -> column -> button) rendered and hovered but never
+-- fired from pointer input, while shallower buttons did.
+-- Keeping every button at most four levels deep keeps the
+-- whole surface clickable.
+local function group_section(name, acc)
+  table.insert(acc, ui.label({ text = name, color = "primary" }))
   local sel = common.state_str(KEY.bind_sel)
   for _, r in ipairs(rows()) do
     if r.group == name then
@@ -63,7 +68,7 @@ local function group_section(name)
       if r.reserved then
         text = text .. "  (shell)"
       end
-      table.insert(items, ui.button({
+      table.insert(acc, ui.button({
         text = text,
         variant = r.id == sel and "filled" or "outline",
         controlSize = "md",
@@ -71,7 +76,6 @@ local function group_section(name)
       }))
     end
   end
-  return ui.column({ gap = 3, padding = 4 }, items)
 end
 
 local function message_line()
@@ -100,6 +104,12 @@ local function message_line()
 end
 
 local function list_tree()
+  local left, mid, right = {}, {}, {}
+  group_section("System", left)
+  group_section("D-Pad", left)
+  group_section("Face", mid)
+  group_section("Shoulders", mid)
+  group_section("Sticks", right)
   return ui.column({ gap = 6, padding = 10 }, {
     ui.row({ gap = 12, align = "center", padding = 10, fill = "surface_variant", radius = 8 }, {
       ui.glyph({ name = "gamepad-2", size = 18, color = "primary" }),
@@ -113,17 +123,9 @@ local function list_tree()
       ui.button({ text = "Reset to defaults", variant = "outline", controlSize = "md", onClick = "onReset" }),
     }),
     ui.row({ gap = 8 }, {
-      ui.column({ gap = 4 }, {
-        group_section("System"),
-        group_section("D-Pad"),
-      }),
-      ui.column({ gap = 4 }, {
-        group_section("Face"),
-        group_section("Shoulders"),
-      }),
-      ui.column({ gap = 4 }, {
-        group_section("Sticks"),
-      }),
+      ui.column({ gap = 4 }, left),
+      ui.column({ gap = 4 }, mid),
+      ui.column({ gap = 4 }, right),
     }),
     message_line(),
   })
@@ -201,11 +203,11 @@ local function action_row(actions)
   return ui.row({ gap = 6 }, btns)
 end
 
-local function action_section(title, actions)
-  return ui.column({ gap = 4, padding = 6 }, {
-    ui.label({ text = title, color = "primary" }),
-    action_row(actions),
-  })
+-- Inserts a section's label and button row directly into
+-- `acc` (no wrapping column; see group_section for why).
+local function action_section(acc, title, actions)
+  table.insert(acc, ui.label({ text = title, color = "primary" }))
+  table.insert(acc, action_row(actions))
 end
 
 local function actions_tree()
@@ -228,21 +230,19 @@ local function actions_tree()
       ui.spacer({ flexGrow = 1 }),
       ui.label({ text = sub, color = "on_surface_variant" }),
     }),
-    action_section("Shell", SHELL_ACTIONS),
-    action_section("Mouse", MOUSE_ACTIONS),
-    ui.column({ gap = 4, padding = 6 }, {
-      ui.label({ text = "Keyboard", color = "primary" }),
-      action_row(KEY_ACTIONS_1),
-      action_row(KEY_ACTIONS_2),
-      action_row(KEY_ACTIONS_3),
-      action_row(KEY_ACTIONS_4),
-      action_row(KEY_ACTIONS_5),
-    }),
   }
+  action_section(sections, "Shell", SHELL_ACTIONS)
+  action_section(sections, "Mouse", MOUSE_ACTIONS)
+  table.insert(sections, ui.label({ text = "Keyboard", color = "primary" }))
+  table.insert(sections, action_row(KEY_ACTIONS_1))
+  table.insert(sections, action_row(KEY_ACTIONS_2))
+  table.insert(sections, action_row(KEY_ACTIONS_3))
+  table.insert(sections, action_row(KEY_ACTIONS_4))
+  table.insert(sections, action_row(KEY_ACTIONS_5))
   if press_mode or (r ~= nil and r.kind == "button") then
-    table.insert(sections, action_section("Gamepad", {
+    action_section(sections, "Gamepad", {
       { "Native (passthrough)", "gamepad:self" },
-    }))
+    })
   end
   local bottom = {}
   if not press_mode then
