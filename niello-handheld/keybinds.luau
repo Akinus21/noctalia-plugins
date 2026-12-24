@@ -71,7 +71,7 @@ local function group_section(name)
       }))
     end
   end
-  return ui.column({ gap = 4, padding = 6 }, items)
+  return ui.column({ gap = 3, padding = 4 }, items)
 end
 
 local function message_line()
@@ -100,8 +100,8 @@ local function message_line()
 end
 
 local function list_tree()
-  return ui.column({ gap = 8, padding = 12 }, {
-    ui.row({ gap = 12, align = "center", padding = 12, fill = "surface_variant", radius = 8 }, {
+  return ui.column({ gap = 6, padding = 10 }, {
+    ui.row({ gap = 12, align = "center", padding = 10, fill = "surface_variant", radius = 8 }, {
       ui.glyph({ name = "gamepad-2", size = 18, color = "primary" }),
       ui.label({ text = "Keybinds", color = "on_surface_variant" }),
       ui.spacer({ flexGrow = 1 }),
@@ -112,13 +112,13 @@ local function list_tree()
       ui.button({ text = "Find by press", variant = "outline", controlSize = "md", onClick = "onFindByPress" }),
       ui.button({ text = "Reset to defaults", variant = "outline", controlSize = "md", onClick = "onReset" }),
     }),
-    ui.row({ gap = 10 }, {
-      ui.column({ gap = 6 }, {
+    ui.row({ gap = 8 }, {
+      ui.column({ gap = 4 }, {
         group_section("System"),
         group_section("Face"),
         group_section("D-Pad"),
       }),
-      ui.column({ gap = 6 }, {
+      ui.column({ gap = 4 }, {
         group_section("Shoulders"),
         group_section("Sticks"),
       }),
