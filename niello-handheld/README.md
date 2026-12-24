@@ -15,10 +15,17 @@ Entries:
   System sections plus a Running windows section).
   Toggle it with: noctalia msg panel-toggle akinus/niello-handheld:launcher
 - Panel `quick`: quick settings (TDP profile, refresh rate, Wi-Fi,
-  on-screen keyboard, lock, input config reset).
+  on-screen keyboard, lock, input config reset, and the entry to
+  the keybind surface).
   Toggle it with: noctalia msg panel-toggle akinus/niello-handheld:quick
 - Panel `pin`: gamepad PIN pad for session unlock.
   Toggle it with: noctalia msg panel-toggle akinus/niello-handheld:pin
+- Panel `keybinds`: keybind settings for the InputPlumber shell
+  profile. Every pad control with its current binding; bind by
+  picking an action, or by pressing the physical control
+  (press-to-capture, via Tongs). Bindings persist as a user
+  InputPlumber profile shadowing the shipped one.
+  Toggle it with: noctalia msg panel-toggle akinus/niello-handheld:keybinds
 - Service `engine`: the only entry that runs the backend CLI
   (`tongs`); polls daemon state, builds the launcher tiles, keeps
   the running-window list, and executes panel requests serially.
@@ -33,7 +40,10 @@ shell mode, Tongs maps the pad so D-pad and stick navigate the
 panels and A activates: open the launcher from the bar widget or
 with `noctalia msg panel-toggle akinus/niello-handheld:launcher`,
 pick a tile to launch or focus it, and use the quick panel for TDP
-and refresh changes. The PIN panel unlocks the session after the
+and refresh changes. The keybind panel (from the quick panel's
+Keybinds button) remaps any pad control: pick the control and an
+action, or use Assign by press and press the physical control.
+The PIN panel unlocks the session after the
 Noctalia lock: enter the PIN with the pad and press Unlock;
 verification, rate limiting and the 10-attempt latch live in
 Tongs, and the PIN never substitutes for the account password

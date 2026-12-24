@@ -74,6 +74,7 @@ local function system_row()
     }),
     ui.row({ gap = 8 }, {
       ui.button({ text = "Reset input config", variant = "outline", onClick = "onResetInput" }),
+      ui.button({ text = "Keybinds", variant = "outline", onClick = "onKeybinds" }),
     }),
   })
 end
@@ -135,6 +136,12 @@ function onResetInput()
   -- behaviour. The service performs the deletion and the daemon
   -- restart; the panel only asks.
   common.issue("reset_input", {})
+end
+
+function onKeybinds()
+  -- Spec 8.7: the keybind settings surface. The service opens it
+  -- (and closes this panel) via noctalia msg.
+  common.issue("open_keybinds", {})
 end
 
 noctalia.state.watch(KEY.mode, function()

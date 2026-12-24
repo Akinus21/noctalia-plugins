@@ -75,6 +75,95 @@ local function poll_windows()
 end
 
 -- ----------------------------------------------------------------
+-- Keybind surface data (spec 8.7)
+-- ----------------------------------------------------------------
+
+local function poll_binds()
+  noctalia.runAsync({ "tongs", "binds", "list" }, function(result)
+    if result == nil or result.stdout == nil then
+      return
+    end
+    local rows = {}
+    for line in result.stdout:gmatch("[^\n]+") do
+      local id, display, group, reserved, spec, label, kind =
+        line:match("^([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t(.*)$")
+      if id ~= nil then
+        table.insert(rows, {
+          id = id,
+          display = display,
+          group = group,
+          reserved = reserved == "1",
+          spec = spec,
+          label = label,
+          kind = kind,
+        })
+      end
+    end
+    if #rows > 0 then
+      noctalia.state.set(KEY.binds, rows)
+    end
+  end)
+end
+
+-- Press-to-capture (spec 8.7): the daemon swaps in a capture
+-- profile and reports the pressed control over its DBus service.
+-- The service polls CaptureStatus here so the panel only watches
+-- state. capture_spec is the binding to assign when the capture
+-- completes; nil means identify-only ("find by press").
+local capture_spec = nil
+local capture_tries = 0
+
+local function capture_poll()
+  noctalia.runAsync({ "busctl", "--user", "call", "org.niello.Tongs",
+    "/org/niello/Tongs", "org.niello.Tongs", "CaptureStatus" }, function(result)
+    local status = trim(result and result.stdout or ""):match('^s "(.*)"$') or ""
+    if status == "pending" and capture_tries < 16 then
+      capture_tries = capture_tries + 1
+      noctalia.runAsync({ "sleep", "1" }, capture_poll)
+      return
+    end
+    if status == "" or status == "pending" or status == "timeout" or status == "idle" then
+      capture_spec = nil
+      noctalia.state.set(KEY.capture_status, "timeout")
+      return
+    end
+    -- status is the captured control id.
+    noctalia.state.set(KEY.bind_sel, status)
+    if capture_spec ~= nil then
+      local spec = capture_spec
+      capture_spec = nil
+      noctalia.runAsync({ "tongs", "binds", "set", status, spec }, function(r2)
+        if r2 ~= nil and r2.code ~= nil and r2.code ~= 0 then
+          set_error(trim((r2.stderr or "") .. " " .. (r2.stdout or "")))
+        else
+          noctalia.state.set(KEY.bind_msg, trim(r2 and r2.stdout or ""))
+        end
+        noctalia.state.set(KEY.capture_status, "done:" .. status)
+        poll_binds()
+      end)
+    else
+      noctalia.state.set(KEY.capture_status, "found:" .. status)
+    end
+  end)
+end
+
+local function capture_start(spec)
+  capture_spec = spec
+  capture_tries = 0
+  noctalia.state.set(KEY.capture_status, "pending")
+  noctalia.runAsync({ "busctl", "--user", "call", "org.niello.Tongs",
+    "/org/niello/Tongs", "org.niello.Tongs", "StartCapture" }, function(result)
+    local out = trim(result and result.stdout or "")
+    if out ~= "b true" then
+      capture_spec = nil
+      noctalia.state.set(KEY.capture_status, "busy")
+      return
+    end
+    capture_poll()
+  end)
+end
+
+-- ----------------------------------------------------------------
 -- Launcher tiles from desktop entries
 -- ----------------------------------------------------------------
 
@@ -136,6 +225,7 @@ local function run_next()
     end
     poll_state()
     poll_windows()
+    poll_binds()
     run_next()
   end
   local kind = req.kind
@@ -156,6 +246,48 @@ local function run_next()
   elseif kind == "osk" then
     noctalia.runAsync({ "busctl", "--user", "call", "org.niello.Tongs",
       "/org/niello/Tongs", "org.niello.Tongs", "ToggleOsk" }, done)
+  elseif kind == "open_keybinds" then
+    -- From the quick settings panel (spec 8.7): open the keybind
+    -- surface and close quick settings behind it.
+    noctalia.runAsync({ "noctalia", "msg", "panel-toggle",
+      "akinus/niello-handheld:keybinds" }, done)
+    noctalia.runAsync({ "noctalia", "msg", "panel-toggle",
+      "akinus/niello-handheld:quick" }, function() end)
+  elseif kind == "binds_refresh" then
+    poll_binds()
+    busy = false
+    run_next()
+  elseif kind == "bind_select" and type(req.control) == "string" then
+    noctalia.state.set(KEY.bind_sel, req.control)
+    busy = false
+    run_next()
+  elseif kind == "binds_set" and type(req.control) == "string" and type(req.spec) == "string" then
+    noctalia.runAsync({ "tongs", "binds", "set", req.control, req.spec }, function(result)
+      busy = false
+      if result ~= nil and result.code ~= nil and result.code ~= 0 then
+        set_error(trim((result.stderr or "") .. " " .. (result.stdout or "")))
+      else
+        set_error("")
+        noctalia.state.set(KEY.bind_msg, trim(result and result.stdout or ""))
+      end
+      poll_binds()
+      run_next()
+    end)
+  elseif kind == "binds_capture" then
+    -- Runs outside the serial queue: capture_start polls the
+    -- daemon independently until the capture resolves.
+    if type(req.spec) == "string" then
+      capture_start(req.spec)
+    else
+      capture_start(nil)
+    end
+    busy = false
+    run_next()
+  elseif kind == "binds_capture_cancel" then
+    capture_spec = nil
+    noctalia.state.set(KEY.capture_status, "idle")
+    noctalia.runAsync({ "busctl", "--user", "call", "org.niello.Tongs",
+      "/org/niello/Tongs", "org.niello.Tongs", "CancelCapture" }, done)
   elseif kind == "reset_input" then
     -- Spec 7.4 config-corruption escape: remove user overrides and
     -- restart Tongs; shipped profiles in the image take over.
@@ -205,6 +337,7 @@ end)
 
 poll_state()
 poll_windows()
+poll_binds()
 build_tiles()
 set_status("Niello Handheld engine running")
 
@@ -213,6 +346,9 @@ local function loop()
   noctalia.runAsync({ "sleep", "5" }, function()
     poll_state()
     poll_windows()
+    if noctalia.state.get(KEY.binds) == nil then
+      poll_binds()
+    end
     if noctalia.state.get(KEY.tiles) == nil then
       build_tiles()
     end
