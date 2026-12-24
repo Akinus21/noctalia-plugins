@@ -100,12 +100,12 @@ rev = "d73ece851561807231c04df7f6893518949df493"
 [[plugin]]
 id = "akinus/niello-handheld"
 name = "Niello Handheld"
-version = "0.1.1"
-updated_at = 1798077086
+version = "0.2.0"
+updated_at = 1798128655
 added_at = 1797971084
 author = "akinus"
 license = "GPL-3.0-or-later"
 icon = "gamepad-2"
-description = "Gamepad-first shell surfaces for Niello Handheld: launcher, quick settings, PIN unlock. Backend is the Tongs daemon."
+description = "Gamepad-first shell surfaces for Niello Handheld: launcher, quick settings, keybinds, PIN unlock. Backend: Tongs."
 plugin_api = 28
 tags = ["system", "panel", "gaming", "launcher", "niri"]
