@@ -69,19 +69,27 @@ local function poll_binds()
     if result == nil or result.stdout == nil then
       return
     end
+    -- Keep this callback cheap: async command callbacks run
+    -- under a small CPU budget (the Dec 23, 2026 launcher-tiles
+    -- lesson), and a seven-capture pattern match per line was
+    -- enough to get the callback killed before it could set the
+    -- state, leaving the panel empty. Splitting on tabs with
+    -- gmatch is the pattern the tiles fix proved.
     local rows = {}
     for line in result.stdout:gmatch("[^\n]+") do
-      local id, display, group, reserved, spec, label, kind =
-        line:match("^([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t([^\t]*)\t(.*)$")
-      if id ~= nil then
+      local f = {}
+      for field in line:gmatch("[^\t]+") do
+        table.insert(f, field)
+      end
+      if #f >= 7 then
         table.insert(rows, {
-          id = id,
-          display = display,
-          group = group,
-          reserved = reserved == "1",
-          spec = spec,
-          label = label,
-          kind = kind,
+          id = f[1],
+          display = f[2],
+          group = f[3],
+          reserved = f[4] == "1",
+          spec = f[5],
+          label = f[6],
+          kind = f[7],
         })
       end
     end
