@@ -6,9 +6,26 @@
 -- Center button, or the reclaim landing. All actions go through
 -- the engine service; this panel runs no commands itself.
 -- All colours are Noctalia theme tokens.
+--
+-- Pad/keyboard navigation: capture_keys (plugin.toml) + a grid
+-- cursor (common.new_nav), same as the keybinds panel. Noctalia
+-- gives panels Tab cycling only and its split-pane surfaces
+-- never navigate with Left/Right, so the stick could not cross
+-- the TDP / refresh rows without this. The item under the
+-- cursor renders filled; Return activates it like a click.
 
 local common = require("./common.luau")
 local KEY = common.KEY
+
+local nav = common.new_nav()
+
+-- The panel's button grid, in render order (click specs).
+local QUICK_GRID = {
+  { "onTdp:silent", "onTdp:performance", "onTdp:turbo", "onTdp:turbo-ac" },
+  { "onRefresh:120", "onRefresh:90", "onRefresh:60", "onRefresh:40" },
+  { "onWifi:on", "onWifi:off", "onOsk", "onLock" },
+  { "onResetInput", "onKeybinds" },
+}
 
 local function header()
   local mode = common.state_str(KEY.mode)
@@ -35,7 +52,7 @@ local function tdp_row()
   local function btn(name, label)
     return ui.button({
       text = label .. (cur == name and " *" or ""),
-      variant = cur == name and "filled" or "outline",
+      variant = (cur == name or nav.is_current("onTdp:" .. name)) and "filled" or "outline",
       controlSize = "md",
       onClick = "onTdp:" .. name,
     })
@@ -52,29 +69,43 @@ local function tdp_row()
 end
 
 local function refresh_row()
+  local function btn(hz)
+    return ui.button({
+      text = hz,
+      variant = nav.is_current("onRefresh:" .. hz) and "filled" or "outline",
+      onClick = "onRefresh:" .. hz,
+    })
+  end
   return ui.column({ gap = 6, padding = 8 }, {
     ui.label({ text = "Refresh rate", color = "primary" }),
     ui.row({ gap = 8 }, {
-      ui.button({ text = "120", variant = "outline", onClick = "onRefresh:120" }),
-      ui.button({ text = "90", variant = "outline", onClick = "onRefresh:90" }),
-      ui.button({ text = "60", variant = "outline", onClick = "onRefresh:60" }),
-      ui.button({ text = "40", variant = "outline", onClick = "onRefresh:40" }),
+      btn("120"),
+      btn("90"),
+      btn("60"),
+      btn("40"),
     }),
   })
 end
 
 local function system_row()
+  local function btn(label, spec)
+    return ui.button({
+      text = label,
+      variant = nav.is_current(spec) and "filled" or "outline",
+      onClick = spec,
+    })
+  end
   return ui.column({ gap = 6, padding = 8 }, {
     ui.label({ text = "System", color = "primary" }),
     ui.row({ gap = 8 }, {
-      ui.button({ text = "Wi-Fi on", variant = "outline", onClick = "onWifi:on" }),
-      ui.button({ text = "Wi-Fi off", variant = "outline", onClick = "onWifi:off" }),
-      ui.button({ text = "Keyboard", variant = "outline", onClick = "onOsk" }),
-      ui.button({ text = "Lock", variant = "outline", onClick = "onLock" }),
+      btn("Wi-Fi on", "onWifi:on"),
+      btn("Wi-Fi off", "onWifi:off"),
+      btn("Keyboard", "onOsk"),
+      btn("Lock", "onLock"),
     }),
     ui.row({ gap = 8 }, {
-      ui.button({ text = "Reset input config", variant = "outline", onClick = "onResetInput" }),
-      ui.button({ text = "Keybinds", variant = "outline", onClick = "onKeybinds" }),
+      btn("Reset input config", "onResetInput"),
+      btn("Keybinds", "onKeybinds"),
     }),
   })
 end
@@ -93,6 +124,7 @@ end
 local is_open = false
 
 function render()
+  nav.set_grid(QUICK_GRID)
   panel.render(ui.column({ gap = 10, padding = 12 }, {
     header(),
     tdp_row(),
@@ -104,6 +136,7 @@ end
 
 function onOpen(_context)
   is_open = true
+  nav.reset()
   render()
 end
 
@@ -142,6 +175,28 @@ function onKeybinds()
   -- Spec 8.7: the keybind settings surface. The service opens it
   -- (and closes this panel) via noctalia msg.
   common.issue("open_keybinds", {})
+end
+
+-- Captured chords (plugin.toml capture_keys): the arrows move
+-- the grid cursor, Return activates the item under it through
+-- the same handler a click would call.
+local click_handlers = {
+  onTdp = onTdp,
+  onRefresh = onRefresh,
+  onWifi = onWifi,
+  onOsk = onOsk,
+  onLock = onLock,
+  onResetInput = onResetInput,
+  onKeybinds = onKeybinds,
+}
+
+function onKey(chord, pressed)
+  local consumed = nav.on_key(chord, pressed, function(spec)
+    common.dispatch_click(click_handlers, spec)
+  end)
+  if consumed and is_open then
+    render()
+  end
 end
 
 noctalia.state.watch(KEY.mode, function()

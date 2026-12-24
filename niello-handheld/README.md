@@ -42,6 +42,18 @@ panels and A activates: Guide opens Noctalia's stock launcher
 panel covers TDP and refresh changes. The keybind panel (from the quick panel's
 Keybinds button) remaps any pad control: pick the control and an
 action, or use Assign by press and press the physical control.
+
+Panel navigation: Noctalia gives panels Tab focus cycling only,
+and in its own split-pane surfaces (Settings, Control Center)
+Left/Right adjust the focused control instead of navigating, so
+the quick and keybinds panels implement arrow navigation
+themselves. Both declare `capture_keys` for the arrows and
+Return and keep a grid cursor over their buttons: the stick or
+arrow keys move the cursor in all four directions (the item
+under it renders filled) and A/Return activates it, exactly
+like a click. Tab cycling and pointer input are unchanged. The
+first Return after opening a panel only arms the highlight, so
+a Tab-focused Enter is never hijacked.
 The PIN panel unlocks the session after the
 Noctalia lock: enter the PIN with the pad and press Unlock;
 verification, rate limiting and the 10-attempt latch live in

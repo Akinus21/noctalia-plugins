@@ -48,4 +48,138 @@ function M.state_str(key)
   return ""
 end
 
+-- Calls the handler named by an onClick spec ("onPick:guide" ->
+-- handlers.onPick("guide"); "onBack" -> handlers.onBack(nil)).
+-- The arg is everything after the FIRST colon, so specs whose
+-- payload contains colons ("onAction:mouse:button:Left") survive.
+function M.dispatch_click(handlers, spec)
+  local name, arg = spec:match("^([^:]+):(.*)$")
+  if name == nil then
+    name, arg = spec, nil
+  end
+  local fn = handlers[name]
+  if fn ~= nil then
+    fn(arg)
+  end
+end
+
+-- ----------------------------------------------------------------
+-- Grid navigation (gamepad / keyboard) for panels.
+--
+-- Noctalia's framework gives panels Tab focus cycling only:
+-- arrow keys are delivered to the focused control, and a button
+-- ignores them (v5.6.0: lib/ui/split_pane_focus.cpp handles
+-- Up/Down in split-pane surfaces but never Left/Right, and the
+-- plugin input dispatcher handles no arrows at all). A panel
+-- that wants arrow navigation declares capture_keys in
+-- plugin.toml and keeps its own cursor over the button grid it
+-- renders: arrows move the cursor (the item under it renders
+-- with the filled variant), Return activates the item through
+-- the same handler a pointer click would call.
+--
+-- The grid is a list of lines; each line is a list of onClick
+-- specs in visual left-to-right order. Movement clamps, never
+-- wraps; moving onto a shorter line clamps the column to its
+-- last item. The first Return while the cursor is inactive
+-- only arms the highlight, so a pointer/Tab user pressing
+-- Enter is not hijacked into activating item (1,1).
+-- ----------------------------------------------------------------
+
+function M.new_nav()
+  local nav = { active = false, line = 1, idx = 1, grid = {} }
+
+  function nav.set_grid(grid)
+    nav.grid = grid
+  end
+
+  function nav.reset()
+    nav.active = false
+    nav.line = 1
+    nav.idx = 1
+  end
+
+  function nav.current()
+    if #nav.grid == 0 then
+      return nil
+    end
+    if nav.line > #nav.grid then
+      nav.line = #nav.grid
+    end
+    local line = nav.grid[nav.line]
+    if nav.idx > #line then
+      nav.idx = #line
+    end
+    return line[nav.idx]
+  end
+
+  function nav.is_current(spec)
+    return nav.active and nav.current() == spec
+  end
+
+  function nav.move(dx, dy)
+    if #nav.grid == 0 then
+      return
+    end
+    nav.active = true
+    if dy ~= 0 then
+      local nl = nav.line + dy
+      if nl < 1 then
+        nl = 1
+      end
+      if nl > #nav.grid then
+        nl = #nav.grid
+      end
+      nav.line = nl
+      if nav.idx > #nav.grid[nav.line] then
+        nav.idx = #nav.grid[nav.line]
+      end
+    end
+    if dx ~= 0 then
+      local line = nav.grid[nav.line]
+      local ni = nav.idx + dx
+      if ni < 1 then
+        ni = 1
+      end
+      if ni > #line then
+        ni = #line
+      end
+      nav.idx = ni
+    end
+  end
+
+  -- Handles one captured chord. Returns true when navigation
+  -- consumed it and the panel should re-render (activation also
+  -- re-renders through the handler it dispatches to; the extra
+  -- render is idempotent).
+  function nav.on_key(chord, pressed, dispatch)
+    if not pressed then
+      return false
+    end
+    if chord == "left" then
+      nav.move(-1, 0)
+    elseif chord == "right" then
+      nav.move(1, 0)
+    elseif chord == "up" then
+      nav.move(0, -1)
+    elseif chord == "down" then
+      nav.move(0, 1)
+    elseif chord == "return" or chord == "kp_enter" then
+      if not nav.active then
+        nav.active = true
+        return true
+      end
+      local spec = nav.current()
+      if spec ~= nil and dispatch ~= nil then
+        dispatch(spec)
+      end
+      return true
+    else
+      return false
+    end
+    return true
+  end
+
+  return nav
+end
+
 return M

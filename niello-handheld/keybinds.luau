@@ -20,12 +20,24 @@
 --
 -- All state flows through the engine service; this panel runs no
 -- commands itself. All colours are Noctalia theme tokens.
+--
+-- Pad/keyboard navigation: the panel declares capture_keys in
+-- plugin.toml (the four arrows + Return) and keeps a grid cursor
+-- over the buttons it renders (common.new_nav). Noctalia itself
+-- gives panels Tab cycling only, and in its split-pane surfaces
+-- Left/Right never navigate, so without this the pad's stick
+-- could move up/down a list but never across these columns.
+-- The item under the cursor renders filled; Return activates it
+-- through the same handler a click calls. Escape stays with the
+-- host (Cancel cannot be captured), so B/Esc still dismisses.
 
 local common = require("./common.luau")
 local KEY = common.KEY
 
 local view = "list" -- list | actions | capture
 local press_mode = false
+local nav = common.new_nav()
+local nav_view = "list" -- view the cursor position belongs to
 
 local function rows()
   local b = noctalia.state.get(KEY.binds)
@@ -70,7 +82,7 @@ local function group_section(name, acc)
       end
       table.insert(acc, ui.button({
         text = text,
-        variant = r.id == sel and "filled" or "outline",
+        variant = (r.id == sel or nav.is_current("onPick:" .. r.id)) and "filled" or "outline",
         controlSize = "md",
         onClick = "onPick:" .. r.id,
       }))
@@ -119,8 +131,8 @@ local function list_tree()
     }),
     ui.row({ gap = 8 }, {
       ui.button({ text = "Assign by press", variant = "filled", controlSize = "md", onClick = "onAssignByPress" }),
-      ui.button({ text = "Find by press", variant = "outline", controlSize = "md", onClick = "onFindByPress" }),
-      ui.button({ text = "Reset to defaults", variant = "outline", controlSize = "md", onClick = "onReset" }),
+      ui.button({ text = "Find by press", variant = nav.is_current("onFindByPress") and "filled" or "outline", controlSize = "md", onClick = "onFindByPress" }),
+      ui.button({ text = "Reset to defaults", variant = nav.is_current("onReset") and "filled" or "outline", controlSize = "md", onClick = "onReset" }),
     }),
     ui.row({ gap = 8 }, {
       ui.column({ gap = 4 }, left),
@@ -190,12 +202,16 @@ local KEY_ACTIONS_5 = {
   { "Brightness down", "keyboard:KeyBrightnessDown" },
 }
 
+local GAMEPAD_ACTIONS = {
+  { "Native (passthrough)", "gamepad:self" },
+}
+
 local function action_row(actions)
   local btns = {}
   for _, a in ipairs(actions) do
     table.insert(btns, ui.button({
       text = a[1],
-      variant = "outline",
+      variant = nav.is_current("onAction:" .. a[2]) and "filled" or "outline",
       controlSize = "md",
       onClick = "onAction:" .. a[2],
     }))
@@ -240,15 +256,13 @@ local function actions_tree()
   table.insert(sections, action_row(KEY_ACTIONS_4))
   table.insert(sections, action_row(KEY_ACTIONS_5))
   if press_mode or (r ~= nil and r.kind == "button") then
-    action_section(sections, "Gamepad", {
-      { "Native (passthrough)", "gamepad:self" },
-    })
+    action_section(sections, "Gamepad", GAMEPAD_ACTIONS)
   end
   local bottom = {}
   if not press_mode then
     table.insert(bottom, ui.button({
       text = "Unbind",
-      variant = "outline",
+      variant = nav.is_current("onAction:none") and "filled" or "outline",
       controlSize = "md",
       onClick = "onAction:none",
     }))
@@ -279,8 +293,79 @@ local function capture_tree()
       wrap = true,
       maxWidth = 500,
     }),
-    ui.button({ text = "Cancel", variant = "outline", controlSize = "md", onClick = "onCaptureCancel" }),
+    ui.button({ text = "Cancel", variant = nav.is_current("onCaptureCancel") and "filled" or "outline", controlSize = "md", onClick = "onCaptureCancel" }),
   })
+end
+
+-- ----------------------------------------------------------------
+-- Navigation grids (one per view, mirroring the trees above)
+-- ----------------------------------------------------------------
+
+-- List view columns, in render order: the groups stacked in
+-- each of the three visual columns.
+local COLUMN_GROUPS = { { "System", "D-Pad" }, { "Face", "Shoulders" }, { "Sticks" } }
+
+local function list_grid()
+  local lines = { { "onAssignByPress", "onFindByPress", "onReset" } }
+  local cols = {}
+  for ci, groups in ipairs(COLUMN_GROUPS) do
+    local col = {}
+    for _, g in ipairs(groups) do
+      for _, r in ipairs(rows()) do
+        if r.group == g then
+          table.insert(col, "onPick:" .. r.id)
+        end
+      end
+    end
+    cols[ci] = col
+  end
+  local maxlen = 0
+  for _, c in ipairs(cols) do
+    if #c > maxlen then
+      maxlen = #c
+    end
+  end
+  for i = 1, maxlen do
+    local line = {}
+    for ci = 1, 3 do
+      if cols[ci][i] ~= nil then
+        table.insert(line, cols[ci][i])
+      end
+    end
+    table.insert(lines, line)
+  end
+  return lines
+end
+
+local function action_line(actions)
+  local line = {}
+  for _, a in ipairs(actions) do
+    table.insert(line, "onAction:" .. a[2])
+  end
+  return line
+end
+
+local function actions_grid()
+  local lines = {
+    action_line(SHELL_ACTIONS),
+    action_line(MOUSE_ACTIONS),
+    action_line(KEY_ACTIONS_1),
+    action_line(KEY_ACTIONS_2),
+    action_line(KEY_ACTIONS_3),
+    action_line(KEY_ACTIONS_4),
+    action_line(KEY_ACTIONS_5),
+  }
+  local r = sel_row()
+  if press_mode or (r ~= nil and r.kind == "button") then
+    table.insert(lines, action_line(GAMEPAD_ACTIONS))
+  end
+  local bottom = {}
+  if not press_mode then
+    table.insert(bottom, "onAction:none")
+  end
+  table.insert(bottom, "onBack")
+  table.insert(lines, bottom)
+  return lines
 end
 
 -- ----------------------------------------------------------------
@@ -290,11 +375,22 @@ end
 local is_open = false
 
 function render()
+  -- The cursor position belongs to a view; switching views
+  -- restarts it at the first item (activity carries over, so
+  -- the highlight is visible immediately).
+  if view ~= nav_view then
+    nav_view = view
+    nav.line = 1
+    nav.idx = 1
+  end
   if view == "actions" then
+    nav.set_grid(actions_grid())
     panel.render(actions_tree())
   elseif view == "capture" then
+    nav.set_grid({ { "onCaptureCancel" } })
     panel.render(capture_tree())
   else
+    nav.set_grid(list_grid())
     panel.render(list_tree())
   end
 end
@@ -303,6 +399,7 @@ function onOpen(_context)
   is_open = true
   view = "list"
   press_mode = false
+  nav.reset()
   common.issue("binds_refresh", {})
   render()
 end
@@ -360,6 +457,28 @@ function onReset()
   -- Same escape hatch as the quick panel (spec 7.4): deleting
   -- the user profiles restores the shipped bindings.
   common.issue("reset_input", {})
+end
+
+-- Captured chords (plugin.toml capture_keys): the arrows move
+-- the grid cursor, Return activates the item under it through
+-- the same handler a click would call.
+local click_handlers = {
+  onPick = onPick,
+  onAssignByPress = onAssignByPress,
+  onFindByPress = onFindByPress,
+  onReset = onReset,
+  onAction = onAction,
+  onBack = onBack,
+  onCaptureCancel = onCaptureCancel,
+}
+
+function onKey(chord, pressed)
+  local consumed = nav.on_key(chord, pressed, function(spec)
+    common.dispatch_click(click_handlers, spec)
+  end)
+  if consumed and is_open then
+    render()
+  end
 end
 
 noctalia.state.watch(KEY.binds, function()
