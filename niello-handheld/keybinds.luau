@@ -135,6 +135,7 @@ local SHELL_ACTIONS = {
   { "Launcher", "dbus:ui_guide" },
   { "Quick settings", "dbus:ui_quick" },
   { "Keyboard", "dbus:ui_osk" },
+  { "Backspace / hold: keyboard", "dbus:ui_action" },
   { "Lock", "dbus:ui_lock" },
   { "Screenshot", "dbus:ui_screenshot" },
 }
