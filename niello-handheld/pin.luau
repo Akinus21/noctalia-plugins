@@ -33,7 +33,7 @@ local function digit_btn(d)
   })
 end
 
-function renderPanel()
+local function build_tree()
   local status = common.state_str(KEY.pin_status)
   local rows = {
     ui.label({ text = dots(), color = "primary" }),
@@ -74,6 +74,21 @@ function renderPanel()
   return ui.column({ gap = 8, padding = 12 }, rows)
 end
 
+local is_open = false
+
+function render()
+  panel.render(build_tree())
+end
+
+function onOpen(_context)
+  is_open = true
+  render()
+end
+
+function onClose()
+  is_open = false
+end
+
 function onDigit(d)
   common.issue("pin_digit", { digit = d })
 end
@@ -97,5 +112,9 @@ function onPassword()
   common.issue("osk", {})
 end
 
-noctalia.state.watch(KEY.pin_buffer, function() end)
-noctalia.state.watch(KEY.pin_status, function() end)
+noctalia.state.watch(KEY.pin_buffer, function()
+  if is_open then render() end
+end)
+noctalia.state.watch(KEY.pin_status, function()
+  if is_open then render() end
+end)

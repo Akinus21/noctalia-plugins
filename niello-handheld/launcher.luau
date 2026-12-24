@@ -64,7 +64,7 @@ local function section_row(title, items, make)
   return ui.column({ gap = 6, padding = 8 }, rows)
 end
 
-local function render()
+local function build_tree()
   local all = tiles()
   local games, apps, system = {}, {}, {}
   for _, t in ipairs(all) do
@@ -107,10 +107,22 @@ local function render()
   return ui.column({ gap = 10, padding = 12 }, children)
 end
 
--- Panel entry points. Noctalia calls renderPanel() when the panel
--- opens or when watched state changes invalidate it.
-function renderPanel()
-  return render()
+-- Panel entry points. Noctalia calls render() when the panel
+-- opens; the tree must be handed to panel.render() (returning it
+-- paints nothing). Watched state re-renders while open.
+local is_open = false
+
+function render()
+  panel.render(build_tree())
+end
+
+function onOpen(_context)
+  is_open = true
+  render()
+end
+
+function onClose()
+  is_open = false
 end
 
 function onLaunch(id)
@@ -121,5 +133,9 @@ function onFocus(id)
   common.issue("focus", { id = tonumber(id) })
 end
 
-noctalia.state.watch(KEY.tiles, function() end)
-noctalia.state.watch(KEY.windows, function() end)
+noctalia.state.watch(KEY.tiles, function()
+  if is_open then render() end
+end)
+noctalia.state.watch(KEY.windows, function()
+  if is_open then render() end
+end)

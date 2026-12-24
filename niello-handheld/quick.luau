@@ -89,14 +89,25 @@ local function status_row()
   })
 end
 
-function renderPanel()
-  return ui.column({ gap = 10, padding = 12 }, {
+local is_open = false
+
+function render()
+  panel.render(ui.column({ gap = 10, padding = 12 }, {
     header(),
     tdp_row(),
     refresh_row(),
     system_row(),
     status_row(),
-  })
+  }))
+end
+
+function onOpen(_context)
+  is_open = true
+  render()
+end
+
+function onClose()
+  is_open = false
 end
 
 function onTdp(profile)
@@ -126,6 +137,12 @@ function onResetInput()
   common.issue("reset_input", {})
 end
 
-noctalia.state.watch(KEY.mode, function() end)
-noctalia.state.watch(KEY.tdp_profile, function() end)
-noctalia.state.watch(KEY.battery, function() end)
+noctalia.state.watch(KEY.mode, function()
+  if is_open then render() end
+end)
+noctalia.state.watch(KEY.tdp_profile, function()
+  if is_open then render() end
+end)
+noctalia.state.watch(KEY.battery, function()
+  if is_open then render() end
+end)

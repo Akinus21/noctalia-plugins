@@ -79,44 +79,39 @@ end
 -- ----------------------------------------------------------------
 
 -- Pinned first row: the launchers, when installed (spec 8.1).
-local PINNED = {
-  { id = "com.valvesoftware.Steam", section = "games" },
-  { id = "com.heroicgameslauncher.hgl", section = "games" },
-  { id = "net.lutris.Lutris", section = "games" },
+local PINNED_SECTION = {
+  ["com.valvesoftware.Steam"] = "games",
+  ["com.heroicgameslauncher.hgl"] = "games",
+  ["net.lutris.Lutris"] = "games",
 }
 
 local function build_tiles()
+  -- The id extraction happens in the shell command, not in this
+  -- callback: the async callback runs under a small CPU budget,
+  -- and the original per-line path:match over ~75 desktop files
+  -- exceeded it at every startup ("script callback 'async command
+  -- callback' exceeded its CPU budget"), so the tiles state was
+  -- never set and the launcher showed no Apps/Games sections
+  -- (fixed Dec 23, 2026). The poll loop retries while the tiles
+  -- state is unset, so a budget kill self-heals on a later pass.
   noctalia.runAsync({
     "sh", "-c",
-    "for d in /usr/share/applications /var/lib/flatpak/exports/share/applications \"$HOME/.local/share/flatpak/exports/share/applications\" \"$HOME/.local/share/applications\"; do [ -d \"$d\" ] && ls \"$d\"/*.desktop 2>/dev/null; done",
+    "for d in /usr/share/applications /var/lib/flatpak/exports/share/applications \"$HOME/.local/share/flatpak/exports/share/applications\" \"$HOME/.local/share/applications\"; do [ -d \"$d\" ] || continue; for f in \"$d\"/*.desktop; do [ -e \"$f\" ] || continue; b=${f##*/}; echo \"${b%.desktop}\"; done; done | sort -u",
   }, function(result)
     if result == nil or result.stdout == nil then
       return
     end
     local tiles = {}
-    local seen = {}
-    for path in result.stdout:gmatch("[^\n]+") do
-      local id = path:match("([^/]+)%.desktop$")
-      if id ~= nil and not seen[id] then
-        seen[id] = true
-        local name = id
-        -- Name= parsing is done by a follow-up probe only for the
-        -- pinned launchers in v1; other tiles show their desktop id
-        -- until the on-device pass replaces this with a tongs-side
-        -- desktop entry parser (spec 8.1 time-box, M4).
-        table.insert(tiles, { id = id, name = name, section = "apps" })
-      end
+    for id in result.stdout:gmatch("[^\n]+") do
+      -- Name= parsing is done by a follow-up probe only for the
+      -- pinned launchers in v1; other tiles show their desktop id
+      -- until the on-device pass replaces this with a tongs-side
+      -- desktop entry parser (spec 8.1 time-box, M4).
+      table.insert(tiles, { id = id, name = id, section = PINNED_SECTION[id] or "apps" })
     end
-    for _, p in ipairs(PINNED) do
-      if seen[p.id] then
-        for _, t in ipairs(tiles) do
-          if t.id == p.id then
-            t.section = p.section
-          end
-        end
-      end
+    if #tiles > 0 then
+      noctalia.state.set(KEY.tiles, tiles)
     end
-    noctalia.state.set(KEY.tiles, tiles)
   end)
 end
 
@@ -218,6 +213,9 @@ local function loop()
   noctalia.runAsync({ "sleep", "5" }, function()
     poll_state()
     poll_windows()
+    if noctalia.state.get(KEY.tiles) == nil then
+      build_tiles()
+    end
     loop()
   end)
 end
