@@ -10,8 +10,10 @@ local M = {}
 M.KEY = {
   mode = "mode",               -- string: shell | game | unknown
   device = "device",           -- string: tongs device profile id
-  tdp_profile = "tdp_profile", -- string: silent | performance | turbo | turbo-ac
+  tdp_profile = "tdp_profile", -- string: silent | performance | turbo | turbo-ac | custom | unavailable
   tdp_w = "tdp_w",             -- string: current watts, "-1" = unknown
+  refresh_rates = "refresh_rates", -- string: "120,60" offered by the panel (tongs state), "" = unknown
+  refresh_current = "refresh_current", -- string: current panel refresh rate in Hz, "" = unknown
   on_ac = "on_ac",             -- string: "true" | "false"
   battery = "battery",         -- string: percent
   binds = "binds",             -- table: keybind rows built by the service (spec 8.7)

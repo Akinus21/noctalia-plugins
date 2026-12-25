@@ -28,13 +28,39 @@ local KEY = common.KEY
 
 local nav = common.new_nav()
 
--- The panel's button grid, in render order (click specs).
-local QUICK_GRID = {
-  { "onTdp:silent", "onTdp:performance", "onTdp:turbo", "onTdp:turbo-ac" },
-  { "onRefresh:120", "onRefresh:90", "onRefresh:60", "onRefresh:40" },
-  { "onWifi:on", "onWifi:off", "onOsk", "onLock" },
-  { "onResetInput", "onKeybinds" },
-}
+-- Refresh rates the panel offers, from `tongs state`
+-- (refresh_rates): the rates the internal display advertises at
+-- its current resolution, so the panel can only offer modes that
+-- exist. The panel previously hardcoded 120/90/60/40, but this
+-- display has no 90 or 40 Hz mode at 1080p (only 120 and 60).
+-- When tongs is too old to report rates, fall back to this
+-- panel's verified modes.
+local function refresh_rates()
+  local rates = {}
+  for hz in common.state_str(KEY.refresh_rates):gmatch("[^,]+") do
+    table.insert(rates, hz)
+  end
+  if #rates == 0 then
+    rates = { "120", "60" }
+  end
+  return rates
+end
+
+-- The panel's button grid, in render order (click specs). The
+-- refresh row is built from the same rate list the row renders,
+-- so the cursor grid always matches the visible buttons.
+local function quick_grid()
+  local refresh_row_specs = {}
+  for _, hz in ipairs(refresh_rates()) do
+    table.insert(refresh_row_specs, "onRefresh:" .. hz)
+  end
+  return {
+    { "onTdp:silent", "onTdp:performance", "onTdp:turbo", "onTdp:turbo-ac" },
+    refresh_row_specs,
+    { "onWifi:on", "onWifi:off", "onOsk", "onLock" },
+    { "onResetInput", "onKeybinds" },
+  }
+end
 
 local function header()
   local mode = common.state_str(KEY.mode)
@@ -58,6 +84,16 @@ end
 local function tdp_row()
   local cur = common.state_str(KEY.tdp_profile)
   local watts = common.state_str(KEY.tdp_w)
+  -- tdp_profile comes from the wattage PowerStation reports
+  -- (derived in tongs state): "unavailable" means the daemon
+  -- could not be read, and the row says so instead of marking a
+  -- profile the hardware is not necessarily at.
+  local label = "TDP"
+  if cur == "unavailable" then
+    label = "TDP (unavailable)"
+  elseif watts ~= "" and watts ~= "-1" then
+    label = "TDP (" .. watts .. "W)"
+  end
   local function btn(name, label)
     return ui.button({
       text = label .. (cur == name and " *" or ""),
@@ -68,7 +104,7 @@ local function tdp_row()
     })
   end
   return ui.column({ gap = 6, padding = 8 }, {
-    ui.label({ text = "TDP" .. (watts ~= "" and watts ~= "-1" and (" (" .. watts .. "W)") or ""), color = "primary" }),
+    ui.label({ text = label, color = "primary" }),
     ui.row({ gap = 8 }, {
       btn("silent", "Silent"),
       btn("performance", "Performance"),
@@ -79,21 +115,22 @@ local function tdp_row()
 end
 
 local function refresh_row()
+  local cur = common.state_str(KEY.refresh_current)
   local function btn(hz)
     return ui.button({
-      text = hz,
-      variant = nav.is_current("onRefresh:" .. hz) and "primary" or "outline",
+      text = hz .. (cur == hz and " *" or ""),
+      variant = nav.is_current("onRefresh:" .. hz) and "primary"
+        or (cur == hz and "default" or "outline"),
       onClick = function() onRefresh(hz) end,
     })
   end
+  local btns = {}
+  for _, hz in ipairs(refresh_rates()) do
+    table.insert(btns, btn(hz))
+  end
   return ui.column({ gap = 6, padding = 8 }, {
     ui.label({ text = "Refresh rate", color = "primary" }),
-    ui.row({ gap = 8 }, {
-      btn("120"),
-      btn("90"),
-      btn("60"),
-      btn("40"),
-    }),
+    ui.row({ gap = 8 }, btns),
   })
 end
 
@@ -134,7 +171,7 @@ end
 local is_open = false
 
 function render()
-  nav.set_grid(QUICK_GRID)
+  nav.set_grid(quick_grid())
   panel.render(ui.column({ gap = 10, padding = 12 }, {
     header(),
     tdp_row(),
@@ -216,5 +253,11 @@ noctalia.state.watch(KEY.tdp_profile, function()
   if is_open then render() end
 end)
 noctalia.state.watch(KEY.battery, function()
+  if is_open then render() end
+end)
+noctalia.state.watch(KEY.refresh_rates, function()
+  if is_open then render() end
+end)
+noctalia.state.watch(KEY.refresh_current, function()
   if is_open then render() end
 end)

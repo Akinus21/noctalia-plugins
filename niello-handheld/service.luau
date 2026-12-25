@@ -83,6 +83,8 @@ local function poll_state()
     if kv.device ~= nil then noctalia.state.set(KEY.device, kv.device) end
     if kv.tdp_profile ~= nil then noctalia.state.set(KEY.tdp_profile, kv.tdp_profile) end
     if kv.tdp_w ~= nil then noctalia.state.set(KEY.tdp_w, kv.tdp_w) end
+    if kv.refresh_rates ~= nil then noctalia.state.set(KEY.refresh_rates, kv.refresh_rates) end
+    if kv.refresh_current ~= nil then noctalia.state.set(KEY.refresh_current, kv.refresh_current) end
     if kv.on_ac ~= nil then noctalia.state.set(KEY.on_ac, kv.on_ac) end
     if kv.battery_pct ~= nil then noctalia.state.set(KEY.battery, kv.battery_pct) end
     if osd_pending_profile ~= nil then
@@ -229,9 +231,10 @@ local function run_next()
       -- Wi-Fi OSD never fires; show the custom popup instead.
       show_osd(req.on and "wifi" or "wifi-off", req.on and "Wi-Fi on" or "Wi-Fi off")
     elseif kind == "refresh" and type(req.hz) == "number" then
-      -- tongs state does not report the refresh rate, so this
-      -- popup uses the requested rate; the command's exit code
-      -- is the success signal.
+      -- The popup uses the requested rate; the success signal is
+      -- the command's exit code, and tongs set-refresh verifies
+      -- against niri's readback before exiting 0, so an OSD here
+      -- means the mode actually changed.
       show_osd("refresh", "Refresh rate: " .. tostring(req.hz) .. " Hz")
     end
     poll_state()
