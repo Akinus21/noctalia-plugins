@@ -828,6 +828,15 @@ end)
 noctalia.state.watch(KEY.bind_msg, function()
   if is_open and view == "list" then render() end
 end)
+noctalia.state.watch(KEY.last_error, function()
+  -- A failed binds_set changes ONLY this state (bind_msg is
+  -- untouched and the re-polled binds list is identical), so
+  -- without this watch the panel never re-rendered and the
+  -- failure was invisible: the pick silently did nothing
+  -- (Gabriel, Dec 25, 2026). The message line already renders
+  -- last_error; it just never got a fresh render to show it.
+  if is_open and view == "list" then render() end
+end)
 noctalia.state.watch(KEY.capture_status, function()
   if not is_open then
     return
