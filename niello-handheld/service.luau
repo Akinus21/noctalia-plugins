@@ -151,30 +151,51 @@ end
 -- spec <TAB> label <TAB> category. When the command fails
 -- (pre-catalogue Tongs), the state stays empty and the panel
 -- falls back to its built-in static lists.
-local function poll_actions()
-  set_error("actions: requested")
-  noctalia.runAsync({ "tongs", "binds", "actions" }, function(result)
+-- The catalogue is fetched in small chunks, one runAsync per
+-- chunk: an async callback runs under a small CPU budget (the
+-- Dec 23, 2026 lesson — a heavy per-line parse gets the
+-- callback killed before it can set state), and one callback
+-- parsing all ~475 rows never landed. Fifty rows per callback
+-- is the same order of work as poll_binds, which is proven.
+local ACTIONS_CHUNK = 50
+local actions_acc = nil
+
+local function poll_actions_chunk(first)
+  noctalia.runAsync({ "sh", "-c",
+    "tongs binds actions | sed -n '" .. first .. ","
+      .. (first + ACTIONS_CHUNK - 1) .. "p'" }, function(result)
     if result == nil or result.stdout == nil then
-      set_error("actions: no stdout")
+      actions_acc = nil
       return
     end
-    local rows = {}
+    local n = 0
     for line in result.stdout:gmatch("[^\n]+") do
       local f = {}
       for field in line:gmatch("[^\t]+") do
         table.insert(f, field)
       end
       if #f >= 3 then
-        table.insert(rows, { spec = f[1], label = f[2], category = f[3] })
+        table.insert(actions_acc, { spec = f[1], label = f[2], category = f[3] })
+        n = n + 1
       end
     end
-    if #rows > 0 then
-      noctalia.state.set(KEY.bind_actions, rows)
-      set_error("actions: " .. #rows .. " rows")
+    if n == ACTIONS_CHUNK then
+      poll_actions_chunk(first + ACTIONS_CHUNK)
     else
-      set_error("actions: 0 rows, code " .. tostring(result.code))
+      if #actions_acc > 0 then
+        noctalia.state.set(KEY.bind_actions, actions_acc)
+      end
+      actions_acc = nil
     end
   end)
+end
+
+local function poll_actions()
+  if actions_acc ~= nil then
+    return -- a fetch is already in flight
+  end
+  actions_acc = {}
+  poll_actions_chunk(1)
 end
 
 -- Press-to-capture (spec 8.7): the daemon swaps in a capture

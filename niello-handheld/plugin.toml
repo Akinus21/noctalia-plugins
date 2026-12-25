@@ -1,6 +1,6 @@
 id = "akinus/niello-handheld"
 name = "Niello Handheld"
-version = "0.3.1"
+version = "0.3.2"
 plugin_api = 28
 author = "akinus"
 license = "GPL-3.0-or-later"

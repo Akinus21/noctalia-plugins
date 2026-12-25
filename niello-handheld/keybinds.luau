@@ -816,6 +816,12 @@ end
 noctalia.state.watch(KEY.binds, function()
   if is_open and view == "list" then render() end
 end)
+noctalia.state.watch(KEY.bind_actions, function()
+  -- The catalogue arrives asynchronously after the panel
+  -- opens; re-render the picker so it replaces the fallback
+  -- lists as soon as it lands.
+  if is_open and view ~= "list" then render() end
+end)
 noctalia.state.watch(KEY.bind_sel, function()
   if is_open and view == "list" then render() end
 end)
