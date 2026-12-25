@@ -25,11 +25,16 @@ local function dots()
 end
 
 local function digit_btn(d)
+  local digit = d
   return ui.button({
-    text = d,
+    text = digit,
     variant = "outline",
     controlSize = "lg",
-    onClick = "onDigit:" .. d,
+    -- Closure, not a string spec: Noctalia looks a string
+    -- onClick up as a global function name, so "onDigit:1"
+    -- silently never fired from pointer input (see
+    -- common.luau). Plain names ("onDelete") do work.
+    onClick = function() onDigit(digit) end,
   })
 end
 

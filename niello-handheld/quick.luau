@@ -12,7 +12,16 @@
 -- gives panels Tab cycling only and its split-pane surfaces
 -- never navigate with Left/Right, so the stick could not cross
 -- the TDP / refresh rows without this. The item under the
--- cursor renders filled; Return activates it like a click.
+-- cursor renders with the "primary" variant (the one strong
+-- highlight; the current TDP profile keeps its own "default"
+-- fill + " *" suffix, which is data, not a cursor). Return
+-- activates the item under the cursor like a click.
+--
+-- Pointer clicks: buttons that take an argument use a closure
+-- onClick, never a string spec — Noctalia looks a string spec
+-- up as a global function name, so "onTdp:turbo" silently
+-- never fired (see common.luau). Plain no-argument string
+-- specs ("onOsk") do work and are kept where they occur.
 
 local common = require("./common.luau")
 local KEY = common.KEY
@@ -52,9 +61,10 @@ local function tdp_row()
   local function btn(name, label)
     return ui.button({
       text = label .. (cur == name and " *" or ""),
-      variant = (cur == name or nav.is_current("onTdp:" .. name)) and "default" or "outline",
+      variant = nav.is_current("onTdp:" .. name) and "primary"
+        or (cur == name and "default" or "outline"),
       controlSize = "md",
-      onClick = "onTdp:" .. name,
+      onClick = function() onTdp(name) end,
     })
   end
   return ui.column({ gap = 6, padding = 8 }, {
@@ -72,8 +82,8 @@ local function refresh_row()
   local function btn(hz)
     return ui.button({
       text = hz,
-      variant = nav.is_current("onRefresh:" .. hz) and "default" or "outline",
-      onClick = "onRefresh:" .. hz,
+      variant = nav.is_current("onRefresh:" .. hz) and "primary" or "outline",
+      onClick = function() onRefresh(hz) end,
     })
   end
   return ui.column({ gap = 6, padding = 8 }, {
@@ -88,24 +98,24 @@ local function refresh_row()
 end
 
 local function system_row()
-  local function btn(label, spec)
+  local function btn(label, spec, handler)
     return ui.button({
       text = label,
-      variant = nav.is_current(spec) and "default" or "outline",
-      onClick = spec,
+      variant = nav.is_current(spec) and "primary" or "outline",
+      onClick = handler,
     })
   end
   return ui.column({ gap = 6, padding = 8 }, {
     ui.label({ text = "System", color = "primary" }),
     ui.row({ gap = 8 }, {
-      btn("Wi-Fi on", "onWifi:on"),
-      btn("Wi-Fi off", "onWifi:off"),
-      btn("Keyboard", "onOsk"),
-      btn("Lock", "onLock"),
+      btn("Wi-Fi on", "onWifi:on", function() onWifi("on") end),
+      btn("Wi-Fi off", "onWifi:off", function() onWifi("off") end),
+      btn("Keyboard", "onOsk", "onOsk"),
+      btn("Lock", "onLock", "onLock"),
     }),
     ui.row({ gap = 8 }, {
-      btn("Reset input config", "onResetInput"),
-      btn("Keybinds", "onKeybinds"),
+      btn("Reset input config", "onResetInput", "onResetInput"),
+      btn("Keybinds", "onKeybinds", "onKeybinds"),
     }),
   })
 end

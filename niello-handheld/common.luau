@@ -83,6 +83,17 @@ end
 -- last item. The first Return while the cursor is inactive
 -- only arms the highlight, so a pointer/Tab user pressing
 -- Enter is not hijacked into activating item (1,1).
+--
+-- The spec strings are ONLY the cursor's identity for an item.
+-- They are not the button's click handler: Noctalia dispatches
+-- a string onClick by looking up a global function with that
+-- exact name, so "onPick:west" names nothing and a pointer
+-- click on such a button silently does nothing (proven on
+-- device, Dec 25, 2026 — plain names like "onBack" fired,
+-- every ":arg" spec did not). Buttons that take an argument
+-- must use a closure onClick (function() onPick(id) end, the
+-- displays plugin's pattern); the nav cursor keeps using the
+-- spec string to know which item it is on.
 -- ----------------------------------------------------------------
 
 function M.new_nav()
@@ -114,6 +125,23 @@ function M.new_nav()
 
   function nav.is_current(spec)
     return nav.active and nav.current() == spec
+  end
+
+  -- Positions the cursor on the item with the given spec and
+  -- activates it (used when returning to a view after a pointer
+  -- click picked the item, so keyboard and pointer share one
+  -- visible cursor). No-op when the spec is not in the grid.
+  function nav.set_current(spec)
+    for li, line in ipairs(nav.grid) do
+      for ii, s in ipairs(line) do
+        if s == spec then
+          nav.line = li
+          nav.idx = ii
+          nav.active = true
+          return
+        end
+      end
+    end
   end
 
   function nav.move(dx, dy)

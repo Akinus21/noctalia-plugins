@@ -50,10 +50,24 @@ the quick and keybinds panels implement arrow navigation
 themselves. Both declare `capture_keys` for the arrows and
 Return and keep a grid cursor over their buttons: the stick or
 arrow keys move the cursor in all four directions (the item
-under it renders filled) and A/Return activates it, exactly
-like a click. Tab cycling and pointer input are unchanged. The
-first Return after opening a panel only arms the highlight, so
-a Tab-focused Enter is never hijacked.
+under it renders with the primary variant — the one fill
+highlight in each panel; the keybind list's selected row and
+the quick panel's current TDP are text markings, not fills)
+and A/Return activates it, exactly like a click. Tab cycling
+and pointer input are unchanged. The first Return after
+opening a panel only arms the highlight, so a Tab-focused
+Enter is never hijacked. Buttons that take an argument use a
+closure `onClick`: Noctalia dispatches a string `onClick` by
+global function name, so a spec like `"onPick:west"` silently
+never fired from the pointer (fixed in 0.2.8; the quick
+panel's TDP/refresh/Wi-Fi buttons and the PIN pad's digits
+had the same defect).
+
+Modifier actions in the keybind picker (Shift, Meta, Ctrl,
+Alt) are labelled "(hold)": an InputPlumber keyboard target
+follows the pad button's state, so the modifier applies only
+while the button is held — it does not latch like the Steam
+keyboard's shift.
 The PIN panel unlocks the session after the
 Noctalia lock: enter the PIN with the pad and press Unlock;
 verification, rate limiting and the 10-attempt latch live in

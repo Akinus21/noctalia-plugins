@@ -27,9 +27,19 @@
 -- gives panels Tab cycling only, and in its split-pane surfaces
 -- Left/Right never navigate, so without this the pad's stick
 -- could move up/down a list but never across these columns.
--- The item under the cursor renders filled; Return activates it
--- through the same handler a click calls. Escape stays with the
--- host (Cancel cannot be captured), so B/Esc still dismisses.
+-- The item under the cursor renders with the "primary" variant
+-- — the one strong highlight in this panel. The service-side
+-- selection (bind_sel) never takes a fill; it is a text suffix
+-- only, so the two can never be confused. Return activates the
+-- item under the cursor through the same handler a click calls.
+-- Escape stays with the host (Cancel cannot be captured), so
+-- B/Esc still dismisses.
+--
+-- Pointer clicks: buttons that take an argument use a closure
+-- onClick, never a string spec — Noctalia looks a string spec
+-- up as a global function name, so "onPick:west" silently
+-- never fired (see common.luau). Plain no-argument string
+-- specs ("onBack") do work and are kept where they occur.
 
 local common = require("./common.luau")
 local KEY = common.KEY
@@ -38,6 +48,7 @@ local view = "list" -- list | actions | capture
 local press_mode = false
 local nav = common.new_nav()
 local nav_view = "list" -- view the cursor position belongs to
+local return_spec = nil -- list item the cursor lands on when the picker closes
 
 local function rows()
   local b = noctalia.state.get(KEY.binds)
@@ -76,15 +87,23 @@ local function group_section(name, acc)
   local sel = common.state_str(KEY.bind_sel)
   for _, r in ipairs(rows()) do
     if r.group == name then
+      local id = r.id
       local text = r.display .. "  ->  " .. r.label
       if r.reserved then
         text = text .. "  (shell)"
       end
+      if id == sel then
+        -- The selection is a text suffix ONLY. The grid cursor
+        -- (primary variant) is the single fill highlight in
+        -- this view; a second fill for bind_sel read as a
+        -- second, stuck cursor (Gabriel, Dec 25, 2026).
+        text = text .. "  (selected)"
+      end
       table.insert(acc, ui.button({
         text = text,
-        variant = (r.id == sel or nav.is_current("onPick:" .. r.id)) and "default" or "outline",
+        variant = nav.is_current("onPick:" .. id) and "primary" or "outline",
         controlSize = "md",
-        onClick = "onPick:" .. r.id,
+        onClick = function() onPick(id) end,
       }))
     end
   end
@@ -130,9 +149,9 @@ local function list_tree()
       ui.label({ text = "Shell profile", color = "on_surface_variant" }),
     }),
     ui.row({ gap = 8 }, {
-      ui.button({ text = "Assign by press", variant = "default", controlSize = "md", onClick = "onAssignByPress" }),
-      ui.button({ text = "Find by press", variant = nav.is_current("onFindByPress") and "default" or "outline", controlSize = "md", onClick = "onFindByPress" }),
-      ui.button({ text = "Reset to defaults", variant = nav.is_current("onReset") and "default" or "outline", controlSize = "md", onClick = "onReset" }),
+      ui.button({ text = "Assign by press", variant = nav.is_current("onAssignByPress") and "primary" or "outline", controlSize = "md", onClick = "onAssignByPress" }),
+      ui.button({ text = "Find by press", variant = nav.is_current("onFindByPress") and "primary" or "outline", controlSize = "md", onClick = "onFindByPress" }),
+      ui.button({ text = "Reset to defaults", variant = nav.is_current("onReset") and "primary" or "outline", controlSize = "md", onClick = "onReset" }),
     }),
     ui.row({ gap = 8 }, {
       ui.column({ gap = 4 }, left),
@@ -187,12 +206,20 @@ local KEY_ACTIONS_3 = {
   { "F16", "keyboard:KeyF16" },
 }
 
+-- Modifiers are labelled "(hold)" on purpose: an InputPlumber
+-- keyboard target follows the pad button's state, so a lone
+-- modifier binding applies only WHILE the button is held —
+-- it does not latch like the Steam keyboard's shift. As plain
+-- "Shift" the entry promised a tap-to-shift it cannot deliver
+-- (Gabriel, Dec 25, 2026: "the shift does not really apply
+-- shift"). The hold itself is the same mechanism as the
+-- shipped RB -> Meta+Shift chord.
 local KEY_ACTIONS_4 = {
-  { "Meta", "keyboard:KeyLeftMeta" },
-  { "Shift", "keyboard:KeyLeftShift" },
-  { "Ctrl", "keyboard:KeyLeftCtrl" },
-  { "Alt", "keyboard:KeyLeftAlt" },
-  { "Meta+Shift", "keyboard:KeyLeftMeta+keyboard:KeyLeftShift" },
+  { "Meta (hold)", "keyboard:KeyLeftMeta" },
+  { "Shift (hold)", "keyboard:KeyLeftShift" },
+  { "Ctrl (hold)", "keyboard:KeyLeftCtrl" },
+  { "Alt (hold)", "keyboard:KeyLeftAlt" },
+  { "Meta+Shift (hold)", "keyboard:KeyLeftMeta+keyboard:KeyLeftShift" },
 }
 
 local KEY_ACTIONS_5 = {
@@ -209,11 +236,12 @@ local GAMEPAD_ACTIONS = {
 local function action_row(actions)
   local btns = {}
   for _, a in ipairs(actions) do
+    local spec = a[2]
     table.insert(btns, ui.button({
       text = a[1],
-      variant = nav.is_current("onAction:" .. a[2]) and "default" or "outline",
+      variant = nav.is_current("onAction:" .. spec) and "primary" or "outline",
       controlSize = "md",
-      onClick = "onAction:" .. a[2],
+      onClick = function() onAction(spec) end,
     }))
   end
   return ui.row({ gap = 6 }, btns)
@@ -253,6 +281,10 @@ local function actions_tree()
   table.insert(sections, action_row(KEY_ACTIONS_1))
   table.insert(sections, action_row(KEY_ACTIONS_2))
   table.insert(sections, action_row(KEY_ACTIONS_3))
+  table.insert(sections, ui.label({
+    text = "Modifiers apply while the pad button is held; they do not latch.",
+    color = "on_surface_variant",
+  }))
   table.insert(sections, action_row(KEY_ACTIONS_4))
   table.insert(sections, action_row(KEY_ACTIONS_5))
   if press_mode or (r ~= nil and r.kind == "button") then
@@ -262,14 +294,14 @@ local function actions_tree()
   if not press_mode then
     table.insert(bottom, ui.button({
       text = "Unbind",
-      variant = nav.is_current("onAction:none") and "default" or "outline",
+      variant = nav.is_current("onAction:none") and "primary" or "outline",
       controlSize = "md",
-      onClick = "onAction:none",
+      onClick = function() onAction("none") end,
     }))
   end
   table.insert(bottom, ui.button({
     text = "Back",
-    variant = "default",
+    variant = nav.is_current("onBack") and "primary" or "outline",
     controlSize = "md",
     onClick = "onBack",
   }))
@@ -293,7 +325,7 @@ local function capture_tree()
       wrap = true,
       maxWidth = 500,
     }),
-    ui.button({ text = "Cancel", variant = nav.is_current("onCaptureCancel") and "default" or "outline", controlSize = "md", onClick = "onCaptureCancel" }),
+    ui.button({ text = "Cancel", variant = nav.is_current("onCaptureCancel") and "primary" or "outline", controlSize = "md", onClick = "onCaptureCancel" }),
   })
 end
 
@@ -391,6 +423,13 @@ function render()
     panel.render(capture_tree())
   else
     nav.set_grid(list_grid())
+    if return_spec ~= nil then
+      -- One cursor, shared by pointer and keys: after picking
+      -- a row (by click or by Return) and coming back, the
+      -- cursor sits on that row, not back at the top.
+      nav.set_current(return_spec)
+      return_spec = nil
+    end
     panel.render(list_tree())
   end
 end
@@ -399,6 +438,7 @@ function onOpen(_context)
   is_open = true
   view = "list"
   press_mode = false
+  return_spec = nil
   nav.reset()
   common.issue("binds_refresh", {})
   render()
@@ -435,6 +475,7 @@ function onAction(spec)
     local sel = common.state_str(KEY.bind_sel)
     if sel ~= "" then
       common.issue("binds_set", { control = sel, spec = spec })
+      return_spec = "onPick:" .. sel
     end
     view = "list"
   end
@@ -442,6 +483,10 @@ function onAction(spec)
 end
 
 function onBack()
+  local sel = common.state_str(KEY.bind_sel)
+  if not press_mode and sel ~= "" then
+    return_spec = "onPick:" .. sel
+  end
   view = "list"
   press_mode = false
   render()
