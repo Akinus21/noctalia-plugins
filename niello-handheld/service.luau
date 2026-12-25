@@ -152,8 +152,10 @@ end
 -- (pre-catalogue Tongs), the state stays empty and the panel
 -- falls back to its built-in static lists.
 local function poll_actions()
+  set_error("actions: requested")
   noctalia.runAsync({ "tongs", "binds", "actions" }, function(result)
     if result == nil or result.stdout == nil then
+      set_error("actions: no stdout")
       return
     end
     local rows = {}
@@ -168,6 +170,9 @@ local function poll_actions()
     end
     if #rows > 0 then
       noctalia.state.set(KEY.bind_actions, rows)
+      set_error("actions: " .. #rows .. " rows")
+    else
+      set_error("actions: 0 rows, code " .. tostring(result.code))
     end
   end)
 end
