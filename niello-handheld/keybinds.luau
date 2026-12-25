@@ -44,7 +44,7 @@
 local common = require("./common.luau")
 local KEY = common.KEY
 
-local view = "list" -- list | actions | capture
+local view = "list" -- list | cats | cat | chord | capture
 local press_mode = false
 local nav = common.new_nav()
 local nav_view = "list" -- view the cursor position belongs to
@@ -163,49 +163,15 @@ local function list_tree()
 end
 
 -- ----------------------------------------------------------------
--- Action picker
--- ----------------------------------------------------------------
-
-local SHELL_ACTIONS = {
-  { "Launcher", "dbus:ui_guide" },
-  { "Quick settings", "dbus:ui_quick" },
-  { "Keyboard", "dbus:ui_osk" },
-  { "Backspace / hold: keyboard", "dbus:ui_action" },
-  { "Lock", "dbus:ui_lock" },
-  { "Screenshot", "dbus:ui_screenshot" },
-}
-
-local MOUSE_ACTIONS = {
-  { "Left click", "mouse:button:Left" },
-  { "Right click", "mouse:button:Right" },
-  { "Middle click", "mouse:button:Middle" },
-  { "Scroll up", "mouse:wheel:up" },
-  { "Scroll down", "mouse:wheel:down" },
-  { "Pointer", "mouse:motion" },
-}
-
-local KEY_ACTIONS_1 = {
-  { "Enter", "keyboard:KeyEnter" },
-  { "Esc", "keyboard:KeyEsc" },
-  { "Tab", "keyboard:KeyTab" },
-  { "Backspace", "keyboard:KeyBackspace" },
-  { "Space", "keyboard:KeySpace" },
-}
-
-local KEY_ACTIONS_2 = {
-  { "Up", "keyboard:KeyUp" },
-  { "Down", "keyboard:KeyDown" },
-  { "Left", "keyboard:KeyLeft" },
-  { "Right", "keyboard:KeyRight" },
-}
-
-local KEY_ACTIONS_3 = {
-  { "F13", "keyboard:KeyF13" },
-  { "F14", "keyboard:KeyF14" },
-  { "F15", "keyboard:KeyF15" },
-  { "F16", "keyboard:KeyF16" },
-}
-
+-- Action picker (spec 8.7.1): two levels over the Tongs action
+-- catalogue — a category list, then a paged grid of that
+-- category's actions — plus a chord builder. The catalogue
+-- comes from the service (`tongs binds actions`: the shell's
+-- own actions, every niri action, every Noctalia command, the
+-- full keyboard list). When it is unavailable (pre-catalogue
+-- Tongs) the panel falls back to static lists in the same
+-- shape, so the surface never empties.
+--
 -- Modifiers are labelled "(hold)" on purpose: an InputPlumber
 -- keyboard target follows the pad button's state, so a lone
 -- modifier binding applies only WHILE the button is held —
@@ -214,47 +180,126 @@ local KEY_ACTIONS_3 = {
 -- (Gabriel, Dec 25, 2026: "the shift does not really apply
 -- shift"). The hold itself is the same mechanism as the
 -- shipped RB -> Meta+Shift chord.
-local KEY_ACTIONS_4 = {
-  { "Meta (hold)", "keyboard:KeyLeftMeta" },
-  { "Shift (hold)", "keyboard:KeyLeftShift" },
-  { "Ctrl (hold)", "keyboard:KeyLeftCtrl" },
-  { "Alt (hold)", "keyboard:KeyLeftAlt" },
-  { "Meta+Shift (hold)", "keyboard:KeyLeftMeta+keyboard:KeyLeftShift" },
-}
+-- ----------------------------------------------------------------
 
-local KEY_ACTIONS_5 = {
-  { "Volume up", "keyboard:KeyVolumeUp" },
-  { "Volume down", "keyboard:KeyVolumeDown" },
-  { "Brightness up", "keyboard:KeyBrightnessUp" },
-  { "Brightness down", "keyboard:KeyBrightnessDown" },
-}
+local cat = nil -- category shown by the "cat" view
+local page = 1 -- page within the category / chord key grid
+local cat_return = nil -- cats-view cursor target after Back
+local chord_mods = {} -- set of modifier key names for the chord builder
 
-local GAMEPAD_ACTIONS = {
-  { "Native (passthrough)", "gamepad:self" },
-}
+local FALLBACK = nil
 
-local function action_row(actions)
-  local btns = {}
-  for _, a in ipairs(actions) do
-    local spec = a[2]
-    table.insert(btns, ui.button({
-      text = a[1],
-      variant = nav.is_current("onAction:" .. spec) and "primary" or "outline",
-      controlSize = "md",
-      onClick = function() onAction(spec) end,
-    }))
+local function fallback_rows()
+  if FALLBACK ~= nil then
+    return FALLBACK
   end
-  return ui.row({ gap = 6 }, btns)
+  local rows = {}
+  local function add(spec, label, category)
+    table.insert(rows, { spec = spec, label = label, category = category })
+  end
+  for _, a in ipairs({
+    { "Launcher", "dbus:ui_guide" }, { "Quick settings", "dbus:ui_quick" },
+    { "Keyboard", "dbus:ui_osk" }, { "Backspace / hold: keyboard", "dbus:ui_action" },
+    { "Lock", "dbus:ui_lock" }, { "Screenshot", "dbus:ui_screenshot" },
+  }) do
+    add(a[2], a[1], "Shell")
+  end
+  for _, a in ipairs({
+    { "Left click", "mouse:button:Left" }, { "Right click", "mouse:button:Right" },
+    { "Middle click", "mouse:button:Middle" }, { "Scroll up", "mouse:wheel:up" },
+    { "Scroll down", "mouse:wheel:down" }, { "Pointer", "mouse:motion" },
+  }) do
+    add(a[2], a[1], "Mouse")
+  end
+  for c = 65, 90 do
+    local ch = string.char(c)
+    add("keyboard:Key" .. ch, ch, "Keyboard: Letters & digits")
+  end
+  for d = 0, 9 do
+    add("keyboard:Key" .. d, tostring(d), "Keyboard: Letters & digits")
+  end
+  for i = 1, 24 do
+    add("keyboard:KeyF" .. i, "F" .. i, "Keyboard: Function keys")
+  end
+  for _, a in ipairs({
+    { "Enter", "KeyEnter" }, { "Esc", "KeyEsc" }, { "Tab", "KeyTab" },
+    { "Backspace", "KeyBackspace" }, { "Space", "KeySpace" },
+    { "Up", "KeyUp" }, { "Down", "KeyDown" }, { "Left", "KeyLeft" },
+    { "Right", "KeyRight" }, { "Home", "KeyHome" }, { "End", "KeyEnd" },
+    { "PgUp", "KeyPageUp" }, { "PgDn", "KeyPageDown" },
+    { "Insert", "KeyInsert" }, { "Delete", "KeyDelete" },
+  }) do
+    add("keyboard:" .. a[2], a[1], "Keyboard: Editing & navigation")
+  end
+  for _, a in ipairs({
+    { "Meta (hold)", "KeyLeftMeta" }, { "Shift (hold)", "KeyLeftShift" },
+    { "Ctrl (hold)", "KeyLeftCtrl" }, { "Alt (hold)", "KeyLeftAlt" },
+  }) do
+    add("keyboard:" .. a[2], a[1], "Keyboard: Modifiers (hold)")
+  end
+  add("keyboard:KeyLeftMeta+keyboard:KeyLeftShift", "Meta+Shift (hold)",
+    "Keyboard: Modifiers (hold)")
+  FALLBACK = rows
+  return rows
 end
 
--- Inserts a section's label and button row directly into
--- `acc` (no wrapping column; see group_section for why).
-local function action_section(acc, title, actions)
-  table.insert(acc, ui.label({ text = title, color = "primary" }))
-  table.insert(acc, action_row(actions))
+local function catalogue()
+  local a = noctalia.state.get(KEY.bind_actions)
+  if type(a) == "table" and #a > 0 then
+    return a
+  end
+  return fallback_rows()
 end
 
-local function actions_tree()
+local GAMEPAD_CAT = "Gamepad"
+local CHORD_CAT = "Build a chord"
+
+local function gamepad_allowed()
+  if press_mode then
+    return true
+  end
+  local r = sel_row()
+  return r ~= nil and r.kind == "button"
+end
+
+local function categories()
+  local cats, seen = {}, {}
+  for _, r in ipairs(catalogue()) do
+    if not seen[r.category] then
+      seen[r.category] = true
+      table.insert(cats, r.category)
+    end
+  end
+  if gamepad_allowed() then
+    table.insert(cats, GAMEPAD_CAT)
+  end
+  table.insert(cats, CHORD_CAT)
+  return cats
+end
+
+local function cat_rows(name)
+  if name == GAMEPAD_CAT then
+    return { { spec = "gamepad:self", label = "Native (passthrough)", category = name } }
+  end
+  local out = {}
+  for _, r in ipairs(catalogue()) do
+    if r.category == name then
+      table.insert(out, r)
+    end
+  end
+  return out
+end
+
+local function per_row(name)
+  if name ~= nil and name:sub(1, 9) == "Keyboard:" then
+    return 3
+  end
+  return 2
+end
+
+local PAGE_ROWS = 8
+
+local function picker_header()
   local r = sel_row()
   local title, sub
   if press_mode then
@@ -267,45 +312,201 @@ local function actions_tree()
     title = "Bind"
     sub = ""
   end
-  local sections = {
-    ui.row({ gap = 12, align = "center", padding = 12, fill = "surface_variant", radius = 8 }, {
-      ui.glyph({ name = "gamepad-2", size = 18, color = "primary" }),
-      ui.label({ text = title, color = "on_surface_variant" }),
-      ui.spacer({ flexGrow = 1 }),
-      ui.label({ text = sub, color = "on_surface_variant" }),
-    }),
-  }
-  action_section(sections, "Shell", SHELL_ACTIONS)
-  action_section(sections, "Mouse", MOUSE_ACTIONS)
-  table.insert(sections, ui.label({ text = "Keyboard", color = "primary" }))
-  table.insert(sections, action_row(KEY_ACTIONS_1))
-  table.insert(sections, action_row(KEY_ACTIONS_2))
-  table.insert(sections, action_row(KEY_ACTIONS_3))
-  table.insert(sections, ui.label({
-    text = "Modifiers apply while the pad button is held; they do not latch.",
-    color = "on_surface_variant",
-  }))
-  table.insert(sections, action_row(KEY_ACTIONS_4))
-  table.insert(sections, action_row(KEY_ACTIONS_5))
-  if press_mode or (r ~= nil and r.kind == "button") then
-    action_section(sections, "Gamepad", GAMEPAD_ACTIONS)
+  return ui.row({ gap = 12, align = "center", padding = 12, fill = "surface_variant", radius = 8 }, {
+    ui.glyph({ name = "gamepad-2", size = 18, color = "primary" }),
+    ui.label({ text = title, color = "on_surface_variant" }),
+    ui.spacer({ flexGrow = 1 }),
+    ui.label({ text = sub, color = "on_surface_variant" }),
+  })
+end
+
+local function nav_button(text, spec, handler)
+  return ui.button({
+    text = text,
+    variant = nav.is_current(spec) and "primary" or "outline",
+    controlSize = "md",
+    onClick = handler,
+  })
+end
+
+-- Renders one page of `rows` as button rows and returns the
+-- section list plus the nav-grid lines for the same page.
+-- `spec_of` maps a row to its nav spec; `handler_of` maps a
+-- row to its click closure.
+local function paged_sections(rows, pr, spec_of, handler_of)
+  local sections, lines = {}, {}
+  local size = pr * PAGE_ROWS
+  local pages = math.max(1, math.ceil(#rows / size))
+  if page > pages then
+    page = pages
+  end
+  if page < 1 then
+    page = 1
+  end
+  local first = (page - 1) * size + 1
+  local last = math.min(#rows, first + size - 1)
+  for i = first, last, pr do
+    local btns, line = {}, {}
+    for j = i, math.min(i + pr - 1, last) do
+      local a = rows[j]
+      local spec = spec_of(a)
+      table.insert(btns, ui.button({
+        text = a.label,
+        variant = nav.is_current(spec) and "primary" or "outline",
+        controlSize = "md",
+        onClick = handler_of(a),
+      }))
+      table.insert(line, spec)
+    end
+    table.insert(sections, ui.row({ gap = 6 }, btns))
+    table.insert(lines, line)
+  end
+  return sections, lines, pages
+end
+
+local function pager_bottom(pages, back_spec, back_handler, back_text)
+  local bottom, line = {}, {}
+  if pages > 1 and page > 1 then
+    table.insert(bottom, nav_button("Prev", "onPage:prev", function() onPage("prev") end))
+    table.insert(line, "onPage:prev")
+  end
+  if pages > 1 and page < pages then
+    table.insert(bottom, nav_button("Next", "onPage:next", function() onPage("next") end))
+    table.insert(line, "onPage:next")
+  end
+  if pages > 1 then
+    table.insert(bottom, ui.label({
+      text = page .. " / " .. pages, color = "on_surface_variant",
+    }))
+  end
+  table.insert(bottom, nav_button(back_text, back_spec, back_handler))
+  table.insert(line, back_spec)
+  return ui.row({ gap = 8, padding = 6 }, bottom), line
+end
+
+local function cats_tree()
+  local sections = { picker_header() }
+  local cats = categories()
+  for i = 1, #cats, 2 do
+    local btns = {}
+    for j = i, math.min(i + 1, #cats) do
+      local name = cats[j]
+      table.insert(btns, ui.button({
+        text = name,
+        variant = nav.is_current("onCat:" .. name) and "primary" or "outline",
+        controlSize = "md",
+        onClick = function() onCat(name) end,
+      }))
+    end
+    table.insert(sections, ui.row({ gap = 6 }, btns))
   end
   local bottom = {}
   if not press_mode then
-    table.insert(bottom, ui.button({
-      text = "Unbind",
-      variant = nav.is_current("onAction:none") and "primary" or "outline",
+    table.insert(bottom, nav_button("Unbind", "onAction:none",
+      function() onAction("none") end))
+  end
+  table.insert(bottom, nav_button("Back", "onBack", "onBack"))
+  table.insert(sections, ui.row({ gap = 8, padding = 6 }, bottom))
+  return ui.column({ gap = 6, padding = 12 }, sections)
+end
+
+local function cat_tree()
+  local sections = { picker_header() }
+  table.insert(sections, ui.label({ text = cat, color = "primary" }))
+  local rows = cat_rows(cat)
+  local body, _lines, pages = paged_sections(rows, per_row(cat),
+    function(a) return "onAction:" .. a.spec end,
+    function(a)
+      local spec = a.spec
+      return function() onAction(spec) end
+    end)
+  for _, s in ipairs(body) do
+    table.insert(sections, s)
+  end
+  local bottom = pager_bottom(pages, "onBackToCats",
+    function() onBackToCats() end, "Back")
+  table.insert(sections, bottom)
+  return ui.column({ gap = 6, padding = 12 }, sections)
+end
+
+-- Chord builder: toggle modifiers, then pick any single key;
+-- the binding is the modifiers joined ahead of the key with
+-- '+' (e.g. keyboard:KeyLeftCtrl+keyboard:KeyLeftShift+
+-- keyboard:KeyTab). With no modifier toggled it is the plain
+-- key. The key grid is every non-modifier single key in the
+-- keyboard categories.
+local CHORD_MODS = {
+  { "Ctrl", "KeyLeftCtrl" },
+  { "Alt", "KeyLeftAlt" },
+  { "Shift", "KeyLeftShift" },
+  { "Meta", "KeyLeftMeta" },
+}
+
+local MOD_KEYS = {
+  KeyLeftCtrl = true, KeyRightCtrl = true, KeyLeftAlt = true,
+  KeyRightAlt = true, KeyLeftShift = true, KeyRightShift = true,
+  KeyLeftMeta = true, KeyRightMeta = true,
+}
+
+local function chord_keys()
+  local out = {}
+  for _, r in ipairs(catalogue()) do
+    if r.category:sub(1, 9) == "Keyboard:"
+      and not r.spec:find("+", 1, true)
+      and not MOD_KEYS[r.spec:sub(10)] then
+      table.insert(out, r)
+    end
+  end
+  return out
+end
+
+local function chord_prefix()
+  local parts = {}
+  for _, m in ipairs(CHORD_MODS) do
+    if chord_mods[m[2]] then
+      table.insert(parts, "keyboard:" .. m[2])
+    end
+  end
+  return parts
+end
+
+local function chord_tree()
+  local sections = { picker_header() }
+  table.insert(sections, ui.label({ text = "Build a chord", color = "primary" }))
+  local mods = {}
+  for _, m in ipairs(CHORD_MODS) do
+    local key = m[2]
+    table.insert(mods, ui.button({
+      text = m[1],
+      variant = nav.is_current("onChordMod:" .. key) and "primary"
+        or (chord_mods[key] and "secondary" or "outline"),
       controlSize = "md",
-      onClick = function() onAction("none") end,
+      onClick = function() onChordMod(key) end,
     }))
   end
-  table.insert(bottom, ui.button({
-    text = "Back",
-    variant = nav.is_current("onBack") and "primary" or "outline",
-    controlSize = "md",
-    onClick = "onBack",
-  }))
-  table.insert(sections, ui.row({ gap = 8, padding = 6 }, bottom))
+  table.insert(sections, ui.row({ gap = 6 }, mods))
+  local parts = chord_prefix()
+  local preview = "Pick a key"
+  if #parts > 0 then
+    local names = {}
+    for _, p in ipairs(parts) do
+      table.insert(names, p:sub(10))
+    end
+    preview = table.concat(names, " + ") .. " + …"
+  end
+  table.insert(sections, ui.label({ text = preview, color = "on_surface_variant" }))
+  local body, _lines, pages = paged_sections(chord_keys(), 3,
+    function(a) return "onChordKey:" .. a.spec end,
+    function(a)
+      local spec = a.spec
+      return function() onChordKey(spec) end
+    end)
+  for _, s in ipairs(body) do
+    table.insert(sections, s)
+  end
+  local bottom = pager_bottom(pages, "onBackToCats",
+    function() onBackToCats() end, "Back")
+  table.insert(sections, bottom)
   return ui.column({ gap = 6, padding = 12 }, sections)
 end
 
@@ -369,27 +570,15 @@ local function list_grid()
   return lines
 end
 
-local function action_line(actions)
-  local line = {}
-  for _, a in ipairs(actions) do
-    table.insert(line, "onAction:" .. a[2])
-  end
-  return line
-end
-
-local function actions_grid()
-  local lines = {
-    action_line(SHELL_ACTIONS),
-    action_line(MOUSE_ACTIONS),
-    action_line(KEY_ACTIONS_1),
-    action_line(KEY_ACTIONS_2),
-    action_line(KEY_ACTIONS_3),
-    action_line(KEY_ACTIONS_4),
-    action_line(KEY_ACTIONS_5),
-  }
-  local r = sel_row()
-  if press_mode or (r ~= nil and r.kind == "button") then
-    table.insert(lines, action_line(GAMEPAD_ACTIONS))
+local function cats_grid()
+  local lines = {}
+  local cats = categories()
+  for i = 1, #cats, 2 do
+    local line = {}
+    for j = i, math.min(i + 1, #cats) do
+      table.insert(line, "onCat:" .. cats[j])
+    end
+    table.insert(lines, line)
   end
   local bottom = {}
   if not press_mode then
@@ -397,6 +586,43 @@ local function actions_grid()
   end
   table.insert(bottom, "onBack")
   table.insert(lines, bottom)
+  return lines
+end
+
+-- The grid mirrors the CURRENT page of the category view (the
+-- same paging math as paged_sections).
+local function page_grid(rows, pr, spec_of, back_spec)
+  local _s, lines, pages = paged_sections(rows, pr, spec_of,
+    function(a) return function() end end)
+  local bottom = {}
+  if pages > 1 and page > 1 then
+    table.insert(bottom, "onPage:prev")
+  end
+  if pages > 1 and page < pages then
+    table.insert(bottom, "onPage:next")
+  end
+  table.insert(bottom, back_spec)
+  table.insert(lines, bottom)
+  return lines
+end
+
+local function cat_grid()
+  return page_grid(cat_rows(cat), per_row(cat),
+    function(a) return "onAction:" .. a.spec end, "onBackToCats")
+end
+
+local function chord_grid()
+  local lines = {}
+  local mods = {}
+  for _, m in ipairs(CHORD_MODS) do
+    table.insert(mods, "onChordMod:" .. m[2])
+  end
+  table.insert(lines, mods)
+  local grid = page_grid(chord_keys(), 3,
+    function(a) return "onChordKey:" .. a.spec end, "onBackToCats")
+  for _, l in ipairs(grid) do
+    table.insert(lines, l)
+  end
   return lines
 end
 
@@ -415,9 +641,19 @@ function render()
     nav.line = 1
     nav.idx = 1
   end
-  if view == "actions" then
-    nav.set_grid(actions_grid())
-    panel.render(actions_tree())
+  if view == "cats" then
+    nav.set_grid(cats_grid())
+    if cat_return ~= nil then
+      nav.set_current(cat_return)
+      cat_return = nil
+    end
+    panel.render(cats_tree())
+  elseif view == "cat" then
+    nav.set_grid(cat_grid())
+    panel.render(cat_tree())
+  elseif view == "chord" then
+    nav.set_grid(chord_grid())
+    panel.render(chord_tree())
   elseif view == "capture" then
     nav.set_grid({ { "onCaptureCancel" } })
     panel.render(capture_tree())
@@ -450,15 +686,61 @@ end
 
 function onPick(id)
   press_mode = false
-  view = "actions"
+  view = "cats"
   common.issue("bind_select", { control = id })
   render()
 end
 
 function onAssignByPress()
   press_mode = true
-  view = "actions"
+  view = "cats"
   render()
+end
+
+function onCat(name)
+  cat_return = "onCat:" .. name
+  if name == CHORD_CAT then
+    chord_mods = {}
+    page = 1
+    view = "chord"
+  else
+    cat = name
+    page = 1
+    view = "cat"
+  end
+  render()
+end
+
+function onBackToCats()
+  view = "cats"
+  render()
+end
+
+function onPage(dir)
+  if dir == "next" then
+    page = page + 1
+  elseif dir == "prev" then
+    page = page - 1
+  end
+  if page < 1 then
+    page = 1
+  end
+  render()
+end
+
+function onChordMod(key)
+  if chord_mods[key] then
+    chord_mods[key] = nil
+  else
+    chord_mods[key] = true
+  end
+  render()
+end
+
+function onChordKey(keyspec)
+  local parts = chord_prefix()
+  table.insert(parts, keyspec)
+  onAction(table.concat(parts, "+"))
 end
 
 function onFindByPress()
@@ -513,6 +795,11 @@ local click_handlers = {
   onFindByPress = onFindByPress,
   onReset = onReset,
   onAction = onAction,
+  onCat = onCat,
+  onBackToCats = onBackToCats,
+  onPage = onPage,
+  onChordMod = onChordMod,
+  onChordKey = onChordKey,
   onBack = onBack,
   onCaptureCancel = onCaptureCancel,
 }

@@ -143,6 +143,35 @@ local function poll_binds()
   end)
 end
 
+-- The action catalogue (spec 8.7.1): every bindable target —
+-- the shell's own actions, the full niri action list, the full
+-- Noctalia command list, and the keyboard keys — comes from
+-- `tongs binds actions`, so the picker and the daemon's
+-- execution table can never drift apart. Rows are
+-- spec <TAB> label <TAB> category. When the command fails
+-- (pre-catalogue Tongs), the state stays empty and the panel
+-- falls back to its built-in static lists.
+local function poll_actions()
+  noctalia.runAsync({ "tongs", "binds", "actions" }, function(result)
+    if result == nil or result.stdout == nil then
+      return
+    end
+    local rows = {}
+    for line in result.stdout:gmatch("[^\n]+") do
+      local f = {}
+      for field in line:gmatch("[^\t]+") do
+        table.insert(f, field)
+      end
+      if #f >= 3 then
+        table.insert(rows, { spec = f[1], label = f[2], category = f[3] })
+      end
+    end
+    if #rows > 0 then
+      noctalia.state.set(KEY.bind_actions, rows)
+    end
+  end)
+end
+
 -- Press-to-capture (spec 8.7): the daemon swaps in a capture
 -- profile and reports the pressed control over its DBus service.
 -- The service polls CaptureStatus here so the panel only watches
@@ -263,6 +292,7 @@ local function run_next()
       "akinus/niello-handheld:quick" }, function() end)
   elseif kind == "binds_refresh" then
     poll_binds()
+    poll_actions()
     busy = false
     run_next()
   elseif kind == "bind_select" and type(req.control) == "string" then
@@ -345,6 +375,7 @@ end)
 
 poll_state()
 poll_binds()
+poll_actions()
 set_status("Niello Handheld engine running")
 
 -- Poll on a slow timer via a self-rescheduling async sleep.

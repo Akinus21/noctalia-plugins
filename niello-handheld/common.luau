@@ -17,6 +17,7 @@ M.KEY = {
   on_ac = "on_ac",             -- string: "true" | "false"
   battery = "battery",         -- string: percent
   binds = "binds",             -- table: keybind rows built by the service (spec 8.7)
+  bind_actions = "bind_actions", -- table: action catalogue rows from `tongs binds actions` (spec 8.7.1)
   bind_sel = "bind_sel",       -- string: control id selected in the keybind surface
   bind_msg = "bind_msg",       -- string: last keybind action result
   capture_status = "capture_status", -- string: idle | pending | timeout | busy | found:<id> | done:<id>

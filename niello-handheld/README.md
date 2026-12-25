@@ -42,6 +42,14 @@ panels and A activates: Guide opens Noctalia's stock launcher
 panel covers TDP and refresh changes. The keybind panel (from the quick panel's
 Keybinds button) remaps any pad control: pick the control and an
 action, or use Assign by press and press the physical control.
+Since 0.3.0 the action picker is the full Tongs catalogue
+(`tongs binds actions`): the shell's own actions, every niri
+action, every Noctalia command, the full keyboard key list,
+mouse targets, and a chord builder (toggle modifiers, pick any
+key) — about 475 bindable targets in twenty categories,
+presented as a category list with paged grids. Bindings to a
+niri or Noctalia action ride the profile as InputPlumber DBus
+events and the Tongs daemon executes them on the press.
 
 Panel navigation: Noctalia gives panels Tab focus cycling only,
 and in its own split-pane surfaces (Settings, Control Center)
