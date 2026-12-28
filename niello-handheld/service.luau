@@ -87,6 +87,15 @@ local function poll_state()
     if kv.refresh_current ~= nil then noctalia.state.set(KEY.refresh_current, kv.refresh_current) end
     if kv.on_ac ~= nil then noctalia.state.set(KEY.on_ac, kv.on_ac) end
     if kv.battery_pct ~= nil then noctalia.state.set(KEY.battery, kv.battery_pct) end
+    -- Keys layer (spec 8.8): this poll feeds only the
+    -- persistent bar indicator in status.luau. The layer-change
+    -- TOAST is fired by Tongs itself at the moment of change:
+    -- layer changes originate in the daemon (pad events), the
+    -- plugin API has no D-Bus subscription the service could
+    -- react with, and a toast riding this 5 s poll would arrive
+    -- seconds after the buttons already changed meaning.
+    if kv.layer ~= nil then noctalia.state.set(KEY.layer, kv.layer) end
+    if kv.layer_name ~= nil then noctalia.state.set(KEY.layer_name, kv.layer_name) end
     if osd_pending_profile ~= nil then
       osd_pending_polls = osd_pending_polls + 1
       if kv.tdp_profile == osd_pending_profile then

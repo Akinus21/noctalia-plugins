@@ -16,6 +16,8 @@ M.KEY = {
   refresh_current = "refresh_current", -- string: current panel refresh rate in Hz, "" = unknown
   on_ac = "on_ac",             -- string: "true" | "false"
   battery = "battery",         -- string: percent
+  layer = "layer",             -- string: keys layer index "0".."4" (tongs state), "" = unknown
+  layer_name = "layer_name",   -- string: keys layer display name (Base | Iron | Windows | System | More)
   binds = "binds",             -- table: keybind rows built by the service (spec 8.7)
   bind_actions = "bind_actions", -- table: action catalogue rows from `tongs binds actions` (spec 8.7.1)
   bind_sel = "bind_sel",       -- string: control id selected in the keybind surface
