@@ -276,14 +276,22 @@ local function firstrun_autoshow_tick(tick)
   if firstrun_autoshown or tick < 2 or tick > 4 then
     return
   end
-  local done = noctalia.state.get(KEY.firstrun_done)
-  if done == "true" then
-    firstrun_autoshown = true
-  elseif done == "false" then
-    firstrun_autoshown = true
-    noctalia.runAsync({ "noctalia", "msg", "panel-open",
-      "akinus/niello-handheld:firstrun" }, function() end)
-  end
+  -- Check the file directly at each tick: the startup poll's
+  -- state write proved unreliable for this (0.3.8/0.3.9 device
+  -- tests: flag absent for 30 s+, no auto-open, while the
+  -- file check below and a manual panel-open both work).
+  noctalia.runAsync({ "sh", "-c",
+    "if [ -f \"$HOME/" .. FIRSTRUN_FILE .. "\" ]; then echo present; else echo absent; fi" },
+    function(result)
+      if firstrun_autoshown or result == nil or result.stdout == nil then
+        return
+      end
+      firstrun_autoshown = true
+      if trim(result.stdout) == "absent" then
+        noctalia.runAsync({ "noctalia", "msg", "panel-open",
+          "akinus/niello-handheld:firstrun" }, function() end)
+      end
+    end)
 end
 
 -- ----------------------------------------------------------------
@@ -781,6 +789,7 @@ local function loop()
       poll_display()
       poll_night()
       poll_wifi()
+      poll_firstrun()
     end
     if noctalia.state.get(KEY.binds) == nil then
       poll_binds()
