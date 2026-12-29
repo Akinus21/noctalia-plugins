@@ -28,6 +28,10 @@ M.KEY = {
   request = "request",         -- table { seq, kind, ... }: panel -> service
   pin_buffer = "pin_buffer",   -- string: digits entered so far (service-owned)
   pin_status = "pin_status",   -- string: last PIN attempt outcome
+  os_version = "os_version",   -- string: booted deployment version (rpm-ostree status), "" = unknown
+  os_staged = "os_staged",     -- string: staged deployment version awaiting reboot, "" = none
+  os_rollback = "os_rollback", -- string: rollback (previous) deployment version, "" = none
+  os_msg = "os_msg",           -- string: last update/rollback action note for the panel
 }
 
 function M.issue(kind, extra)

@@ -114,6 +114,40 @@ local function poll_state()
 end
 
 -- ----------------------------------------------------------------
+-- OS update state (audit rows 19/20, P1-6)
+-- ----------------------------------------------------------------
+-- `bootc status --json` refuses non-root callers on this image
+-- (verified on device Dec 28, 2026: "This command must be
+-- executed as the root user"), so the unattended source is
+-- `rpm-ostree status --json`, which the unprivileged user can
+-- read. Its JSON is far too large to decode inside an async
+-- callback's CPU budget (the Dec 23 launcher-tiles lesson), so a
+-- python one-liner on the device reduces it to three KV lines.
+-- Deployments: booted -> current version; staged -> update
+-- waiting for reboot; first remaining -> rollback target.
+local UPDATE_POLL_CMD = "python3 -c 'import json,subprocess;"
+  .. "d=json.loads(subprocess.check_output([\"rpm-ostree\",\"status\",\"--json\"]));"
+  .. "ds=d[\"deployments\"];"
+  .. "b=[x for x in ds if x.get(\"booted\")];"
+  .. "s=[x for x in ds if x.get(\"staged\")];"
+  .. "r=[x for x in ds if not x.get(\"booted\") and not x.get(\"staged\")];"
+  .. "print(\"os_version=\"+((b[0].get(\"version\") or \"\") if b else \"\"));"
+  .. "print(\"os_staged=\"+((s[0].get(\"version\") or \"\") if s else \"\"));"
+  .. "print(\"os_rollback=\"+((r[0].get(\"version\") or \"\") if r else \"\"))'"
+
+local function poll_update()
+  noctalia.runAsync({ "sh", "-c", UPDATE_POLL_CMD }, function(result)
+    if result == nil or result.stdout == nil then
+      return
+    end
+    local kv = parse_kv(result.stdout)
+    if kv.os_version ~= nil then noctalia.state.set(KEY.os_version, kv.os_version) end
+    if kv.os_staged ~= nil then noctalia.state.set(KEY.os_staged, kv.os_staged) end
+    if kv.os_rollback ~= nil then noctalia.state.set(KEY.os_rollback, kv.os_rollback) end
+  end)
+end
+
+-- ----------------------------------------------------------------
 -- Keybind surface data (spec 8.7)
 -- ----------------------------------------------------------------
 
@@ -361,6 +395,39 @@ local function run_next()
     noctalia.state.set(KEY.capture_status, "idle")
     noctalia.runAsync({ "busctl", "--user", "call", "org.niello.Tongs",
       "/org/niello/Tongs", "org.niello.Tongs", "CancelCapture" }, done)
+  elseif kind == "update_check" then
+    -- PRIVILEGE (verified Dec 28, 2026): `bootc upgrade` needs
+    -- root; sudo and polkit both route through pam_duo, and the
+    -- image ships no polkit rule for bootc (bootc has no polkit
+    -- action at all). There is no legitimate unattended path
+    -- today, so this action does the honest console thing: it
+    -- opens a terminal with the exact command running, and the
+    -- ONE remaining step is Gabriel approving the Duo push that
+    -- sudo raises. (Background staging already happens
+    -- unattended via the image's bootc-fetch-apply-updates
+    -- timer, ~every 8 h.) The image-side fix — a narrow polkit
+    -- rule / privileged helper for bootc — is committed in the
+    -- niello repo as image-pending.
+    noctalia.state.set(KEY.os_msg,
+      "Terminal opened: approve the Duo push to run bootc upgrade")
+    noctalia.runAsync({ "alacritty", "-e", "sh", "-c",
+      "sudo bootc upgrade; echo; echo 'Press Enter to close'; read _" }, done)
+  elseif kind == "update_reboot" then
+    -- PRIVILEGE: org.freedesktop.login1.reboot has
+    -- allow_active=yes in the shipped logind polkit policy and
+    -- logind CanReboot returned "yes" on device, so the active
+    -- local session may reboot WITHOUT auth (no Duo). This is
+    -- the unattended path for applying a staged update.
+    noctalia.state.set(KEY.os_msg, "Rebooting to apply staged update")
+    noctalia.runAsync({ "systemctl", "reboot" }, done)
+  elseif kind == "rollback" then
+    -- Same privilege shape as update_check: `bootc rollback`
+    -- needs root -> sudo -> one Duo approval in the terminal
+    -- this opens. The panel confirms before issuing this.
+    noctalia.state.set(KEY.os_msg,
+      "Terminal opened: approve the Duo push to stage the rollback (applies on next reboot)")
+    noctalia.runAsync({ "alacritty", "-e", "sh", "-c",
+      "sudo bootc rollback; echo; echo 'Press Enter to close'; read _" }, done)
   elseif kind == "reset_input" then
     -- Spec 7.4 config-corruption escape: remove user overrides and
     -- restart Tongs; shipped profiles in the image take over.
@@ -411,12 +478,20 @@ end)
 poll_state()
 poll_binds()
 poll_actions()
+poll_update()
 set_status("Niello Handheld engine running")
 
 -- Poll on a slow timer via a self-rescheduling async sleep.
+-- Update state changes rarely and rpm-ostree status is not
+-- free, so it polls every 12th tick (~60 s), not every 5 s.
+local loop_ticks = 0
 local function loop()
   noctalia.runAsync({ "sleep", "5" }, function()
     poll_state()
+    loop_ticks = loop_ticks + 1
+    if loop_ticks % 12 == 0 then
+      poll_update()
+    end
     if noctalia.state.get(KEY.binds) == nil then
       poll_binds()
     end

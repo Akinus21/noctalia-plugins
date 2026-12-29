@@ -45,6 +45,13 @@ local function render()
       label = label .. " " .. watts .. "W"
     end
   end
+  -- Update indicator (P1-6): a staged update waiting for a
+  -- reboot gets a visible suffix on the bar label, so the state
+  -- is glanceable without opening quick settings.
+  local staged = common.state_str(KEY.os_staged)
+  if staged ~= "" then
+    label = label .. " [update staged]"
+  end
   if noctalia.getConfig("show_label") ~= false then
     barWidget.setText(label)
   else
@@ -64,6 +71,8 @@ local function render()
       .. "\nLayer: " .. layer_line
       .. "\nTDP: " .. (tdp ~= "" and tdp or "unknown")
       .. "\nBattery: " .. (battery ~= "" and battery .. "%" or "unknown")
+      .. "\nOS: " .. (common.state_str(KEY.os_version) ~= "" and common.state_str(KEY.os_version) or "unknown")
+      .. (staged ~= "" and ("\nUpdate staged: " .. staged .. " (restart to apply)") or "\nUpdate: none staged")
   )
 end
 
@@ -81,5 +90,7 @@ noctalia.state.watch(KEY.layer_name, render)
 noctalia.state.watch(KEY.tdp_profile, render)
 noctalia.state.watch(KEY.tdp_w, render)
 noctalia.state.watch(KEY.battery, render)
+noctalia.state.watch(KEY.os_staged, render)
+noctalia.state.watch(KEY.os_version, render)
 
 render()

@@ -59,6 +59,8 @@ local function quick_grid()
     refresh_row_specs,
     { "onWifi:on", "onWifi:off", "onOsk", "onLock" },
     { "onResetInput", "onKeybinds" },
+    { "onUpdateCheck", "onUpdateReboot" },
+    { "onRollback" },
   }
 end
 
@@ -157,6 +159,59 @@ local function system_row()
   })
 end
 
+-- OS update + rollback (audit rows 19/20, P1-6). State comes
+-- from the service's rpm-ostree poll (bootc status needs root).
+-- Privilege shape, verified on device Dec 28, 2026:
+--   Check/download and Roll back run `sudo bootc ...` in a
+--   terminal the service opens — the single remaining step is
+--   Gabriel's Duo approval of that sudo. Restart to apply uses
+--   logind reboot, which the active local session may do
+--   without auth. Rollback asks for a second tap to confirm.
+local rollback_armed = false
+
+local function update_row()
+  local cur = common.state_str(KEY.os_version)
+  local staged = common.state_str(KEY.os_staged)
+  local rollback = common.state_str(KEY.os_rollback)
+  local msg = common.state_str(KEY.os_msg)
+  local function btn(label, spec, handler)
+    return ui.button({
+      text = label,
+      variant = nav.is_current(spec) and "primary" or "outline",
+      onClick = handler,
+    })
+  end
+  local lines = {
+    ui.label({
+      text = "System update: " .. (cur ~= "" and cur or "unknown")
+        .. (staged ~= "" and (" — staged: " .. staged) or " — up to date"),
+      color = "primary",
+      wrap = true,
+      maxWidth = 460,
+    }),
+    ui.row({ gap = 8 }, {
+      btn("Check / download (Duo)", "onUpdateCheck", "onUpdateCheck"),
+      btn("Restart to apply", "onUpdateReboot", "onUpdateReboot"),
+    }),
+    ui.label({
+      text = "Rollback: " .. (rollback ~= "" and rollback or "none available"),
+      color = "on_surface_variant",
+      wrap = true,
+      maxWidth = 460,
+    }),
+    ui.row({ gap = 8 }, {
+      btn(rollback_armed and "Tap again to confirm rollback (Duo)" or "Roll back (Duo)",
+        "onRollback", "onRollback"),
+    }),
+  }
+  if msg ~= "" then
+    table.insert(lines, ui.label({
+      text = msg, color = "on_surface_variant", wrap = true, maxWidth = 460,
+    }))
+  end
+  return ui.column({ gap = 6, padding = 8 }, lines)
+end
+
 local function status_row()
   local s = common.state_str(KEY.status)
   local e = common.state_str(KEY.last_error)
@@ -177,12 +232,14 @@ function render()
     tdp_row(),
     refresh_row(),
     system_row(),
+    update_row(),
     status_row(),
   }))
 end
 
 function onOpen(_context)
   is_open = true
+  rollback_armed = false
   nav.reset()
   render()
 end
@@ -218,6 +275,28 @@ function onResetInput()
   common.issue("reset_input", {})
 end
 
+function onUpdateCheck()
+  rollback_armed = false
+  common.issue("update_check", {})
+end
+
+function onUpdateReboot()
+  rollback_armed = false
+  -- Only meaningful with a staged update; the service's
+  -- reboot path itself is auth-free for the active session.
+  common.issue("update_reboot", {})
+end
+
+function onRollback()
+  if not rollback_armed then
+    rollback_armed = true
+    render()
+    return
+  end
+  rollback_armed = false
+  common.issue("rollback", {})
+end
+
 function onKeybinds()
   -- Spec 8.7: the keybind settings surface. The service opens it
   -- (and closes this panel) via noctalia msg.
@@ -235,6 +314,9 @@ local click_handlers = {
   onLock = onLock,
   onResetInput = onResetInput,
   onKeybinds = onKeybinds,
+  onUpdateCheck = onUpdateCheck,
+  onUpdateReboot = onUpdateReboot,
+  onRollback = onRollback,
 }
 
 function onKey(chord, pressed)
@@ -259,5 +341,17 @@ noctalia.state.watch(KEY.refresh_rates, function()
   if is_open then render() end
 end)
 noctalia.state.watch(KEY.refresh_current, function()
+  if is_open then render() end
+end)
+noctalia.state.watch(KEY.os_version, function()
+  if is_open then render() end
+end)
+noctalia.state.watch(KEY.os_staged, function()
+  if is_open then render() end
+end)
+noctalia.state.watch(KEY.os_rollback, function()
+  if is_open then render() end
+end)
+noctalia.state.watch(KEY.os_msg, function()
   if is_open then render() end
 end)
