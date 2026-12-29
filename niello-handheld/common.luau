@@ -40,6 +40,8 @@ M.KEY = {
   focused_app = "focused_app", -- string: app id of the focused window (tongs state), "" = none
   storage = "storage",         -- string: free-space line built by the service (df on home + Steam library, audit row 21)
   games = "games",             -- table: per-game override rows from `tongs game list`
+  library = "library",         -- table: recents rows from `tongs library list` (library home Option C)
+  library_msg = "library_msg", -- string: last library launch result
   game_msg = "game_msg",       -- string: last per-game action result
   firstrun_done = "firstrun_done", -- string: "true" when the first-run flag file exists (service-polled)
   wifi_on = "wifi_on",         -- string: "enabled" | "disabled" (nmcli radio wifi)

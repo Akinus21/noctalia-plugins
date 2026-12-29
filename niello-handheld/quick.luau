@@ -96,7 +96,7 @@ local function quick_grid()
     end
   end
   table.insert(grid, { "onWifi:on", "onWifi:off", "onOsk", "onLock" })
-  table.insert(grid, { "onResetInput", "onKeybinds", "onPergame", "onFirstRun" })
+  table.insert(grid, { "onResetInput", "onKeybinds", "onPergame", "onRecents", "onFirstRun" })
   table.insert(grid, { "onUpdateCheck", "onUpdateReboot" })
   table.insert(grid, { "onRollback" })
   return grid
@@ -458,6 +458,7 @@ local function system_row()
       btn("Reset input config", "onResetInput", "onResetInput"),
       btn("Keybinds", "onKeybinds", "onKeybinds"),
       btn("Per-game", "onPergame", "onPergame"),
+      btn("Games", "onRecents", "onRecents"),
       btn("First-run guide", "onFirstRun", "onFirstRun"),
     }),
   })
@@ -622,6 +623,13 @@ function onPergame()
   common.issue("open_pergame", {})
 end
 
+function onRecents()
+  -- Library home Option C: the Recents panel (recent games
+  -- with artwork). The service opens it and closes this
+  -- panel; holding Guide opens it directly too.
+  common.issue("open_recents", {})
+end
+
 function onScale(v)
   common.issue("scale_set", { scale = v })
 end
@@ -704,6 +712,7 @@ local click_handlers = {
   onNightTemp = onNightTemp,
   onFirstRun = onFirstRun,
   onPergame = onPergame,
+  onRecents = onRecents,
   onWifi = onWifi,
   onOsk = onOsk,
   onLock = onLock,

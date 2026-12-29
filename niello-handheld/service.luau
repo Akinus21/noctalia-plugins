@@ -517,6 +517,45 @@ local function poll_games()
 end
 
 -- ----------------------------------------------------------------
+-- Library / Recents (library home Option C, Dec 28, 2026)
+-- ----------------------------------------------------------------
+-- Rows from `tongs library list`: kind, id, name, last_played,
+-- playtime_min, artwork ("-" when none), running, meta. The
+-- parsing lives in Tongs by the options paper's Q2 ruling
+-- (the Dec 23 launcher-tiles CPU lesson: the service never
+-- parses Steam's files itself); this is the same cheap
+-- tab-split as poll_games. No field is ever empty, so the
+-- split cannot shift columns.
+
+local function poll_library()
+  noctalia.runAsync({ "tongs", "library", "list" }, function(result)
+    if result == nil or result.stdout == nil then
+      return
+    end
+    local rows = {}
+    for line in result.stdout:gmatch("[^\n]+") do
+      local f = {}
+      for field in line:gmatch("[^\t]+") do
+        table.insert(f, field)
+      end
+      if f[1] ~= nil and f[2] ~= nil then
+        table.insert(rows, {
+          kind = f[1],
+          id = f[2],
+          name = f[3] or "",
+          last_played = tonumber(f[4]) or 0,
+          playtime_min = tonumber(f[5]) or 0,
+          artwork = (f[6] ~= nil and f[6] ~= "-") and f[6] or "",
+          running = f[7] == "1",
+          meta = f[8] or "",
+        })
+      end
+    end
+    noctalia.state.set(KEY.library, rows)
+  end)
+end
+
+-- ----------------------------------------------------------------
 -- Audio state (audit row 31, P2-13)
 -- ----------------------------------------------------------------
 -- What Noctalia's own plumbing exposes to plugins: the shell's
@@ -684,6 +723,40 @@ local function run_next()
       "akinus/niello-handheld:pergame" }, done)
     noctalia.runAsync({ "noctalia", "msg", "panel-toggle",
       "akinus/niello-handheld:quick" }, function() end)
+  elseif kind == "open_recents" then
+    -- The Recents panel (library home Option C): same
+    -- open-and-close-quick shape as open_pergame. Tongs'
+    -- Guide hold opens the panel directly, without the
+    -- service; this path is the quick panel's Games button.
+    poll_library()
+    noctalia.runAsync({ "noctalia", "msg", "panel-toggle",
+      "akinus/niello-handheld:recents" }, done)
+    noctalia.runAsync({ "noctalia", "msg", "panel-toggle",
+      "akinus/niello-handheld:quick" }, function() end)
+  elseif kind == "library_refresh" then
+    poll_library()
+    busy = false
+    run_next()
+  elseif kind == "library_launch" and type(req.id) == "string"
+      and req.id:match("^[%w:]+$") ~= nil then
+    -- The id comes from the service's own poll rows
+    -- ("steam:<appid>" / "shortcut:<appid>"); the pattern
+    -- keeps it a single argv token for the CLI. Tongs does
+    -- the spawn (detached); the daemon's focus machinery
+    -- applies the per-game profile when the game window
+    -- appears, as for any launch.
+    noctalia.runAsync({ "tongs", "library", "launch", req.id }, function(result)
+      busy = false
+      if result ~= nil and result.code ~= nil and result.code ~= 0 then
+        set_error(trim((result.stderr or "") .. " " .. (result.stdout or "")))
+      else
+        set_error("")
+        noctalia.state.set(KEY.library_msg, "Launched " .. req.id)
+      end
+      run_next()
+    end)
+    noctalia.runAsync({ "noctalia", "msg", "panel-close",
+      "akinus/niello-handheld:recents" }, function() end)
   elseif kind == "refresh" and type(req.hz) == "number" then
     noctalia.runAsync({ "tongs", "set-refresh", tostring(req.hz) }, done)
   elseif kind == "vrr" and type(req.on) == "boolean" then
@@ -911,6 +984,7 @@ poll_actions()
 poll_update()
 poll_storage()
 poll_games()
+poll_library()
 poll_audio()
 poll_display()
 poll_night()
@@ -932,6 +1006,7 @@ local function loop()
       poll_update()
       poll_storage()
       poll_games()
+      poll_library()
       poll_display()
       poll_night()
       poll_wifi()
