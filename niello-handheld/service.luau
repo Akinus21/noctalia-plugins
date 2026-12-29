@@ -259,19 +259,31 @@ local function poll_firstrun()
     local kv = parse_kv(result.stdout)
     if kv.firstrun_done ~= nil then
       noctalia.state.set(KEY.firstrun_done, kv.firstrun_done)
-      -- Shown once: on a fresh install (flag absent) the guide
-      -- opens itself shortly after the shell is up. It never
-      -- auto-opens again once the flag exists, and this block
-      -- runs at most once per service start.
-      if kv.firstrun_done == "false" and not firstrun_autoshown then
-        firstrun_autoshown = true
-        noctalia.runAsync({ "sleep", "4" }, function()
-          noctalia.runAsync({ "noctalia", "msg", "panel-open",
-            "akinus/niello-handheld:firstrun" }, function() end)
-        end)
-      end
     end
   end)
+end
+
+-- Shown once: on a fresh install (flag absent) the guide opens
+-- itself shortly after the shell is up; it never auto-opens
+-- again once the flag exists. Driven from the poll loop below
+-- (ticks ~10-20 s after service start), not from the startup
+-- poll: a panel-open issued in the first seconds after a
+-- noctalia restart races shell readiness and is silently
+-- dropped (verified on device Dec 28, 2026 — the startup-poll
+-- sleep chain never landed the panel in 30 s, while the same
+-- command from a settled shell opens it at once).
+local function firstrun_autoshow_tick(tick)
+  if firstrun_autoshown or tick < 2 or tick > 4 then
+    return
+  end
+  local done = noctalia.state.get(KEY.firstrun_done)
+  if done == "true" then
+    firstrun_autoshown = true
+  elseif done == "false" then
+    firstrun_autoshown = true
+    noctalia.runAsync({ "noctalia", "msg", "panel-open",
+      "akinus/niello-handheld:firstrun" }, function() end)
+  end
 end
 
 -- ----------------------------------------------------------------
@@ -762,6 +774,7 @@ local function loop()
   noctalia.runAsync({ "sleep", "5" }, function()
     poll_state()
     loop_ticks = loop_ticks + 1
+    firstrun_autoshow_tick(loop_ticks)
     if loop_ticks % 12 == 0 then
       poll_update()
       poll_games()
