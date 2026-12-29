@@ -56,6 +56,7 @@ local function quick_grid()
   end
   return {
     { "onTdp:silent", "onTdp:performance", "onTdp:turbo", "onTdp:turbo-ac" },
+    { "onCharge:80", "onCharge:100" },
     refresh_row_specs,
     { "onWifi:on", "onWifi:off", "onOsk", "onLock" },
     { "onResetInput", "onKeybinds" },
@@ -112,6 +113,42 @@ local function tdp_row()
       btn("performance", "Performance"),
       btn("turbo", "Turbo"),
       btn("turbo-ac", "Turbo AC"),
+    }),
+  })
+end
+
+-- Charge limit (spec 9.4): the spec default is 80 percent;
+-- 100 is the travel setting. The current value comes from the
+-- sysfs threshold via `tongs state` (charge_limit_pct), so the
+-- marker only ever shows what the hardware actually holds.
+-- Until an image carrying niello-hw-perms.service lands, a tap
+-- records the preference in tongs.toml but the apply fails;
+-- the service puts Tongs' error on the status line below.
+local function charge_row()
+  local cur = common.state_str(KEY.charge_limit)
+  local fans = common.state_str(KEY.fan_rpm)
+  local label = "Charge limit"
+  if cur == "" or cur == "-1" then
+    label = "Charge limit (unavailable)"
+  else
+    label = "Charge limit (" .. cur .. "%)"
+  end
+  if fans ~= "" and fans ~= "-1,-1" then
+    label = label .. " · Fans " .. fans .. " RPM"
+  end
+  local function btn(pct)
+    return ui.button({
+      text = pct .. "%" .. (cur == pct and " *" or ""),
+      variant = nav.is_current("onCharge:" .. pct) and "primary"
+        or (cur == pct and "default" or "outline"),
+      onClick = function() onCharge(pct) end,
+    })
+  end
+  return ui.column({ gap = 6, padding = 8 }, {
+    ui.label({ text = label, color = "primary" }),
+    ui.row({ gap = 8 }, {
+      btn("80"),
+      btn("100"),
     }),
   })
 end
@@ -230,6 +267,7 @@ function render()
   panel.render(ui.column({ gap = 10, padding = 12 }, {
     header(),
     tdp_row(),
+    charge_row(),
     refresh_row(),
     system_row(),
     update_row(),
@@ -250,6 +288,10 @@ end
 
 function onTdp(profile)
   common.issue("tdp", { profile = profile })
+end
+
+function onCharge(pct)
+  common.issue("charge_limit", { pct = tonumber(pct) })
 end
 
 function onRefresh(hz)
@@ -308,6 +350,7 @@ end
 -- the same handler a click would call.
 local click_handlers = {
   onTdp = onTdp,
+  onCharge = onCharge,
   onRefresh = onRefresh,
   onWifi = onWifi,
   onOsk = onOsk,
@@ -332,6 +375,12 @@ noctalia.state.watch(KEY.mode, function()
   if is_open then render() end
 end)
 noctalia.state.watch(KEY.tdp_profile, function()
+  if is_open then render() end
+end)
+noctalia.state.watch(KEY.charge_limit, function()
+  if is_open then render() end
+end)
+noctalia.state.watch(KEY.fan_rpm, function()
   if is_open then render() end
 end)
 noctalia.state.watch(KEY.battery, function()

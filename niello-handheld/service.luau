@@ -87,6 +87,8 @@ local function poll_state()
     if kv.refresh_current ~= nil then noctalia.state.set(KEY.refresh_current, kv.refresh_current) end
     if kv.on_ac ~= nil then noctalia.state.set(KEY.on_ac, kv.on_ac) end
     if kv.battery_pct ~= nil then noctalia.state.set(KEY.battery, kv.battery_pct) end
+    if kv.charge_limit_pct ~= nil then noctalia.state.set(KEY.charge_limit, kv.charge_limit_pct) end
+    if kv.fan_rpm ~= nil then noctalia.state.set(KEY.fan_rpm, kv.fan_rpm) end
     -- Keys layer (spec 8.8): this poll feeds only the
     -- persistent bar indicator in status.luau. The layer-change
     -- TOAST is fired by Tongs itself at the moment of change:
@@ -341,6 +343,14 @@ local function run_next()
   end
   if kind == "tdp" and type(req.profile) == "string" then
     noctalia.runAsync({ "tongs", "hw", "set-tdp", req.profile }, done)
+  elseif kind == "charge_limit" and type(req.pct) == "number" then
+    -- Tongs records the preference in tongs.toml and applies
+    -- it to the ASUS sysfs threshold with read-back. Until an
+    -- image carrying niello-hw-perms.service lands the apply
+    -- fails with a permission error, which surfaces on the
+    -- panel's status line; the recorded preference applies
+    -- automatically once the permissions exist.
+    noctalia.runAsync({ "tongs", "hw", "set-charge-limit", tostring(req.pct) }, done)
   elseif kind == "refresh" and type(req.hz) == "number" then
     noctalia.runAsync({ "tongs", "set-refresh", tostring(req.hz) }, done)
   elseif kind == "wifi" and type(req.on) == "boolean" then
@@ -432,7 +442,7 @@ local function run_next()
     -- Spec 7.4 config-corruption escape: remove user overrides and
     -- restart Tongs; shipped profiles in the image take over.
     noctalia.runAsync({ "sh", "-c",
-      "rm -f \"$HOME/.config/niello/tongs.toml\" \"$HOME/.config/inputplumber/profiles/niello-shell.yaml\" \"$HOME/.config/inputplumber/profiles/niello-game.yaml\"; systemctl --user restart tongs.service" }, done)
+      "rm -f \"$HOME/.config/niello/tongs.toml\" \"$HOME/.config/inputplumber/profiles/niello-shell.yaml\" \"$HOME/.config/inputplumber/profiles/niello-game.yaml\" \"$HOME/.config/inputplumber/profiles/niello-game-dualsense.yaml\"; systemctl --user restart tongs.service" }, done)
   elseif kind == "pin_digit" and type(req.digit) == "string" then
     local buf = common.state_str(KEY.pin_buffer) .. req.digit
     noctalia.state.set(KEY.pin_buffer, buf)
