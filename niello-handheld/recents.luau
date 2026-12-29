@@ -29,7 +29,8 @@ local KEY = common.KEY
 local nav = common.new_nav()
 local is_open = false
 
--- Four tiles across and three down fit the 640x800 panel:
+-- Four tiles across and three down fit the panel as clamped
+-- to the 720-logical screen height (tile budget ~200 px):
 -- running titles first, then most recently played.
 local COLS = 4
 local MAX_TILES = COLS * 3
@@ -67,14 +68,14 @@ local function entry_tile(e)
     art = ui.image({
       path = e.artwork,
       width = 88,
-      height = 132,
+      height = 120,
       fit = "cover",
       radius = 8,
     })
   else
     art = ui.row({
       width = 88,
-      height = 132,
+      height = 120,
       align = "center",
       justify = "center",
       fill = "surface_variant",
@@ -100,7 +101,7 @@ local function entry_tile(e)
   end
   table.insert(kids, ui.label({
     text = e.name,
-    fontSize = 13,
+    fontSize = 12,
     color = current and "primary" or "on_surface",
     wrap = true,
     maxWidth = 132,
@@ -108,7 +109,7 @@ local function entry_tile(e)
   }))
   table.insert(kids, ui.label({
     text = e.meta,
-    fontSize = 11,
+    fontSize = 10,
     color = e.running and "primary" or "on_surface_variant",
     wrap = true,
     maxWidth = 132,
@@ -120,12 +121,12 @@ local function entry_tile(e)
     gap = 0,
     align = "start",
     justify = "center",
-    padding = 6,
+    padding = 5,
     fill = current and "surface_variant" or nil,
     radius = 8,
     onClick = function() onLaunch(e.id) end,
   }, {
-    ui.column({ gap = 4, align = "center" }, kids),
+    ui.column({ gap = 3, align = "center" }, kids),
   })
 end
 
@@ -164,7 +165,7 @@ function render()
       end
     end
   end
-  panel.render(ui.column({ gap = 8, padding = 12 }, lines))
+  panel.render(ui.column({ gap = 6, padding = 12 }, lines))
 end
 
 function onOpen(_context)
