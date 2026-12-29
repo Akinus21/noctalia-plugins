@@ -287,10 +287,6 @@ local function firstrun_autoshow_tick(tick)
         return
       end
       firstrun_autoshown = true
-      -- TEMP DIAGNOSTIC (0.3.11): marker files trace the chain.
-      noctalia.runAsync({ "sh", "-c",
-        "echo '" .. trim(result.stdout) .. "' > \"$HOME/.local/state/niello-handheld/diag-tick\"" },
-        function() end)
       if trim(result.stdout) == "absent" then
         noctalia.runAsync({ "noctalia", "msg", "panel-open",
           "akinus/niello-handheld:firstrun" }, function() end)
