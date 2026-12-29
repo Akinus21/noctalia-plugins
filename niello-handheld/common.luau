@@ -34,6 +34,12 @@ M.KEY = {
   os_staged = "os_staged",     -- string: staged deployment version awaiting reboot, "" = none
   os_rollback = "os_rollback", -- string: rollback (previous) deployment version, "" = none
   os_msg = "os_msg",           -- string: last update/rollback action note for the panel
+  overlay = "overlay",         -- string: MangoHud overlay level off | fps | full (tongs state, [perf])
+  fps_limit = "fps_limit",     -- string: global FPS limit in Hz, "0" = off (tongs state, [perf])
+  tdp_source = "tdp_source",   -- string: "global" | "per-game:<appid>" (tongs state)
+  focused_app = "focused_app", -- string: app id of the focused window (tongs state), "" = none
+  games = "games",             -- table: per-game override rows from `tongs game list`
+  game_msg = "game_msg",       -- string: last per-game action result
 }
 
 function M.issue(kind, extra)

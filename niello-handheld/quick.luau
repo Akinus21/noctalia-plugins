@@ -58,8 +58,10 @@ local function quick_grid()
     { "onTdp:silent", "onTdp:performance", "onTdp:turbo", "onTdp:turbo-ac" },
     { "onCharge:80", "onCharge:100" },
     refresh_row_specs,
+    { "onOverlay:off", "onOverlay:fps", "onOverlay:full" },
+    { "onFps:0", "onFps:30", "onFps:40", "onFps:60", "onFps:120" },
     { "onWifi:on", "onWifi:off", "onOsk", "onLock" },
-    { "onResetInput", "onKeybinds" },
+    { "onResetInput", "onKeybinds", "onPergame" },
     { "onUpdateCheck", "onUpdateReboot" },
     { "onRollback" },
   }
@@ -96,6 +98,10 @@ local function tdp_row()
     label = "TDP (unavailable)"
   elseif watts ~= "" and watts ~= "-1" then
     label = "TDP (" .. watts .. "W)"
+  end
+  local src = common.state_str(KEY.tdp_source)
+  if src ~= "" and src ~= "global" then
+    label = label .. " — " .. src
   end
   local function btn(name, label)
     return ui.button({
@@ -153,6 +159,53 @@ local function charge_row()
   })
 end
 
+-- Performance overlay + FPS limit (audit rows 9/10, P2-8).
+-- Reach, stated on the labels: the overlay and the FPS limit
+-- apply to MangoHud titles (Flatpak games run with the
+-- MangoHud layer — Steam/Heroic/Lutris); the FPS limit ALSO
+-- caps titles launched through `tongs launch` with a
+-- gamescope preset (gamescope's own limiter). A title with
+-- neither MangoHud nor the wrapper is reached by neither.
+local function perf_row()
+  local overlay = common.state_str(KEY.overlay)
+  local fps = common.state_str(KEY.fps_limit)
+  local function obtn(level, label)
+    return ui.button({
+      text = label .. (overlay == level and " *" or ""),
+      variant = nav.is_current("onOverlay:" .. level) and "primary"
+        or (overlay == level and "default" or "outline"),
+      onClick = function() onOverlay(level) end,
+    })
+  end
+  local function fbtn(v, label)
+    return ui.button({
+      text = label .. (fps == v and " *" or ""),
+      variant = nav.is_current("onFps:" .. v) and "primary"
+        or (fps == v and "default" or "outline"),
+      onClick = function() onFps(v) end,
+    })
+  end
+  return ui.column({ gap = 6, padding = 8 }, {
+    ui.label({ text = "Overlay (MangoHud titles)", color = "primary" }),
+    ui.row({ gap = 8 }, {
+      obtn("off", "Off"),
+      obtn("fps", "FPS"),
+      obtn("full", "Full"),
+    }),
+    ui.label({
+      text = "FPS limit (MangoHud + gamescope-wrapper titles)",
+      color = "primary",
+    }),
+    ui.row({ gap = 8 }, {
+      fbtn("0", "Off"),
+      fbtn("30", "30"),
+      fbtn("40", "40"),
+      fbtn("60", "60"),
+      fbtn("120", "120"),
+    }),
+  })
+end
+
 local function refresh_row()
   local cur = common.state_str(KEY.refresh_current)
   local function btn(hz)
@@ -192,6 +245,7 @@ local function system_row()
     ui.row({ gap = 8 }, {
       btn("Reset input config", "onResetInput", "onResetInput"),
       btn("Keybinds", "onKeybinds", "onKeybinds"),
+      btn("Per-game", "onPergame", "onPergame"),
     }),
   })
 end
@@ -269,6 +323,7 @@ function render()
     tdp_row(),
     charge_row(),
     refresh_row(),
+    perf_row(),
     system_row(),
     update_row(),
     status_row(),
@@ -296,6 +351,18 @@ end
 
 function onRefresh(hz)
   common.issue("refresh", { hz = tonumber(hz) })
+end
+
+function onOverlay(level)
+  common.issue("perf_overlay", { level = level })
+end
+
+function onFps(v)
+  common.issue("perf_fps", { fps = tonumber(v) })
+end
+
+function onPergame()
+  common.issue("open_pergame", {})
 end
 
 function onWifi(which)
@@ -352,6 +419,9 @@ local click_handlers = {
   onTdp = onTdp,
   onCharge = onCharge,
   onRefresh = onRefresh,
+  onOverlay = onOverlay,
+  onFps = onFps,
+  onPergame = onPergame,
   onWifi = onWifi,
   onOsk = onOsk,
   onLock = onLock,
@@ -384,6 +454,12 @@ noctalia.state.watch(KEY.fan_rpm, function()
   if is_open then render() end
 end)
 noctalia.state.watch(KEY.battery, function()
+  if is_open then render() end
+end)
+noctalia.state.watch(KEY.overlay, function()
+  if is_open then render() end
+end)
+noctalia.state.watch(KEY.fps_limit, function()
   if is_open then render() end
 end)
 noctalia.state.watch(KEY.refresh_rates, function()

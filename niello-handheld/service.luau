@@ -89,6 +89,10 @@ local function poll_state()
     if kv.battery_pct ~= nil then noctalia.state.set(KEY.battery, kv.battery_pct) end
     if kv.charge_limit_pct ~= nil then noctalia.state.set(KEY.charge_limit, kv.charge_limit_pct) end
     if kv.fan_rpm ~= nil then noctalia.state.set(KEY.fan_rpm, kv.fan_rpm) end
+    if kv.overlay ~= nil then noctalia.state.set(KEY.overlay, kv.overlay) end
+    if kv.fps_limit ~= nil then noctalia.state.set(KEY.fps_limit, kv.fps_limit) end
+    if kv.tdp_source ~= nil then noctalia.state.set(KEY.tdp_source, kv.tdp_source) end
+    if kv.focused_app ~= nil then noctalia.state.set(KEY.focused_app, kv.focused_app) end
     -- Keys layer (spec 8.8): this poll feeds only the
     -- persistent bar indicator in status.luau. The layer-change
     -- TOAST is fired by Tongs itself at the moment of change:
@@ -302,6 +306,42 @@ local function capture_start(spec)
 end
 
 -- ----------------------------------------------------------------
+-- Per-game override data (spec 6.8, audit rows 5/6)
+-- ----------------------------------------------------------------
+-- Rows from `tongs game list`: app_id <TAB> tdp <TAB>
+-- launch_preset <TAB> virtual_target. Same cheap tab-split
+-- parsing as poll_binds. The focused game comes from
+-- poll_state's focused_app; the panel merges the two.
+
+local function poll_games()
+  noctalia.runAsync({ "tongs", "game", "list" }, function(result)
+    if result == nil or result.stdout == nil then
+      return
+    end
+    local rows = {}
+    for line in result.stdout:gmatch("[^\n]+") do
+      local f = {}
+      for field in line:gmatch("[^\t]+") do
+        table.insert(f, field)
+      end
+      if f[1] ~= nil then
+        local function undash(v)
+          if v == nil or v == "-" then return "" end
+          return v
+        end
+        table.insert(rows, {
+          app_id = f[1],
+          tdp = undash(f[2]),
+          preset = undash(f[3]),
+          target = undash(f[4]),
+        })
+      end
+    end
+    noctalia.state.set(KEY.games, rows)
+  end)
+end
+
+-- ----------------------------------------------------------------
 -- Request execution (panel -> service, serial)
 -- ----------------------------------------------------------------
 
@@ -351,6 +391,42 @@ local function run_next()
     -- panel's status line; the recorded preference applies
     -- automatically once the permissions exist.
     noctalia.runAsync({ "tongs", "hw", "set-charge-limit", tostring(req.pct) }, done)
+  elseif kind == "perf_overlay" and type(req.level) == "string" then
+    -- Tongs records [perf] overlay and rewrites the MangoHud
+    -- configs (host + Flatpak sandboxes) the level reaches.
+    noctalia.runAsync({ "tongs", "perf", "set", "--overlay", req.level }, done)
+  elseif kind == "perf_fps" and type(req.fps) == "number" then
+    noctalia.runAsync({ "tongs", "perf", "set", "--fps-limit", tostring(req.fps) }, done)
+  elseif kind == "game_set" and type(req.app_id) == "string"
+      and type(req.field) == "string" and type(req.value) == "string" then
+    -- All per-game writes go through the Tongs CLI, which
+    -- persists into the 6.8 override table in tongs.toml;
+    -- the panel never edits the file itself. The daemon
+    -- picks the change up on the next focus change.
+    local flag = "--tdp"
+    if req.field == "preset" then
+      flag = "--preset"
+    elseif req.field == "target" then
+      flag = "--virtual-target"
+    end
+    noctalia.runAsync({ "tongs", "game", "set", req.app_id, flag, req.value },
+      function(result)
+        busy = false
+        if result ~= nil and result.code ~= nil and result.code ~= 0 then
+          set_error(trim((result.stderr or "") .. " " .. (result.stdout or "")))
+        else
+          set_error("")
+          noctalia.state.set(KEY.game_msg, trim(result and result.stdout or ""))
+        end
+        poll_games()
+        poll_state()
+        run_next()
+      end)
+  elseif kind == "open_pergame" then
+    noctalia.runAsync({ "noctalia", "msg", "panel-toggle",
+      "akinus/niello-handheld:pergame" }, done)
+    noctalia.runAsync({ "noctalia", "msg", "panel-toggle",
+      "akinus/niello-handheld:quick" }, function() end)
   elseif kind == "refresh" and type(req.hz) == "number" then
     noctalia.runAsync({ "tongs", "set-refresh", tostring(req.hz) }, done)
   elseif kind == "wifi" and type(req.on) == "boolean" then
@@ -489,6 +565,7 @@ poll_state()
 poll_binds()
 poll_actions()
 poll_update()
+poll_games()
 set_status("Niello Handheld engine running")
 
 -- Poll on a slow timer via a self-rescheduling async sleep.
@@ -501,6 +578,7 @@ local function loop()
     loop_ticks = loop_ticks + 1
     if loop_ticks % 12 == 0 then
       poll_update()
+      poll_games()
     end
     if noctalia.state.get(KEY.binds) == nil then
       poll_binds()
