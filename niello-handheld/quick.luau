@@ -60,8 +60,11 @@ local function quick_grid()
     refresh_row_specs,
     { "onOverlay:off", "onOverlay:fps", "onOverlay:full" },
     { "onFps:0", "onFps:30", "onFps:40", "onFps:60", "onFps:120" },
+    { "onScale:1.25", "onScale:1.5", "onScale:1.75" },
+    { "onNight:off", "onNight:on" },
+    { "onNightTemp:3000", "onNightTemp:4000", "onNightTemp:5000" },
     { "onWifi:on", "onWifi:off", "onOsk", "onLock" },
-    { "onResetInput", "onKeybinds", "onPergame" },
+    { "onResetInput", "onKeybinds", "onPergame", "onFirstRun" },
     { "onUpdateCheck", "onUpdateReboot" },
     { "onRollback" },
   }
@@ -206,6 +209,71 @@ local function perf_row()
   })
 end
 
+-- Display scale picker (spec 11.1, audit row 28). The live
+-- scale is read back from niri's outputs by the service; the
+-- marker only ever shows the scale niri actually reports.
+-- Applying is live-only: the image config pins 1.5, so a
+-- reboot returns to 1.5 (the displays panel persists a scale
+-- to the niri config for a permanent change).
+local function display_row()
+  local cur = common.state_str(KEY.display_scale)
+  local function btn(v)
+    return ui.button({
+      text = v .. (cur == v and " *" or ""),
+      variant = nav.is_current("onScale:" .. v) and "primary"
+        or (cur == v and "default" or "outline"),
+      onClick = function() onScale(v) end,
+    })
+  end
+  return ui.column({ gap = 6, padding = 8 }, {
+    ui.label({
+      text = "Display scale" .. (cur ~= "" and (" (" .. cur .. ")") or ""),
+      color = "primary",
+    }),
+    ui.row({ gap = 8 }, {
+      btn("1.25"),
+      btn("1.5"),
+      btn("1.75"),
+    }),
+    ui.label({
+      text = "Games may need a relaunch after a scale change.",
+      color = "on_surface_variant", wrap = true, maxWidth = 460,
+    }),
+  })
+end
+
+-- Night mode (audit row 29): Noctalia's native gamma engine.
+-- On = forced night temperature (nightlight.force), applied
+-- at output gamma by Noctalia itself; strength is the night
+-- temperature. State is read back from
+-- `noctalia msg config-get nightlight` by the service.
+local function night_row()
+  local force = common.state_str(KEY.night_force)
+  local temp = common.state_str(KEY.night_temp)
+  local on = force == "true"
+  local function btn(label, spec, is_cur, handler)
+    return ui.button({
+      text = label .. (is_cur and " *" or ""),
+      variant = nav.is_current(spec) and "primary"
+        or (is_cur and "default" or "outline"),
+      onClick = handler,
+    })
+  end
+  return ui.column({ gap = 6, padding = 8 }, {
+    ui.label({
+      text = "Night mode" .. (on and temp ~= "" and (" (" .. temp .. "K)") or ""),
+      color = "primary",
+    }),
+    ui.row({ gap = 8 }, {
+      btn("Off", "onNight:off", not on, function() onNight("off") end),
+      btn("On", "onNight:on", on, function() onNight("on") end),
+      btn("3000K", "onNightTemp:3000", temp == "3000", function() onNightTemp("3000") end),
+      btn("4000K", "onNightTemp:4000", temp == "4000", function() onNightTemp("4000") end),
+      btn("5000K", "onNightTemp:5000", temp == "5000", function() onNightTemp("5000") end),
+    }),
+  })
+end
+
 local function refresh_row()
   local cur = common.state_str(KEY.refresh_current)
   local function btn(hz)
@@ -246,6 +314,7 @@ local function system_row()
       btn("Reset input config", "onResetInput", "onResetInput"),
       btn("Keybinds", "onKeybinds", "onKeybinds"),
       btn("Per-game", "onPergame", "onPergame"),
+      btn("First-run guide", "onFirstRun", "onFirstRun"),
     }),
   })
 end
@@ -323,6 +392,8 @@ function render()
     tdp_row(),
     charge_row(),
     refresh_row(),
+    display_row(),
+    night_row(),
     perf_row(),
     system_row(),
     update_row(),
@@ -363,6 +434,22 @@ end
 
 function onPergame()
   common.issue("open_pergame", {})
+end
+
+function onScale(v)
+  common.issue("scale_set", { scale = v })
+end
+
+function onNight(which)
+  common.issue("night_set", { on = which == "on" })
+end
+
+function onNightTemp(k)
+  common.issue("night_temp", { temp = tonumber(k) })
+end
+
+function onFirstRun()
+  common.issue("open_firstrun", {})
 end
 
 function onWifi(which)
@@ -421,6 +508,10 @@ local click_handlers = {
   onRefresh = onRefresh,
   onOverlay = onOverlay,
   onFps = onFps,
+  onScale = onScale,
+  onNight = onNight,
+  onNightTemp = onNightTemp,
+  onFirstRun = onFirstRun,
   onPergame = onPergame,
   onWifi = onWifi,
   onOsk = onOsk,
@@ -460,6 +551,15 @@ noctalia.state.watch(KEY.overlay, function()
   if is_open then render() end
 end)
 noctalia.state.watch(KEY.fps_limit, function()
+  if is_open then render() end
+end)
+noctalia.state.watch(KEY.display_scale, function()
+  if is_open then render() end
+end)
+noctalia.state.watch(KEY.night_force, function()
+  if is_open then render() end
+end)
+noctalia.state.watch(KEY.night_temp, function()
   if is_open then render() end
 end)
 noctalia.state.watch(KEY.refresh_rates, function()

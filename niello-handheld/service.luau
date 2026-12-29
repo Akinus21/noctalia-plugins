@@ -85,6 +85,8 @@ local function poll_state()
     if kv.tdp_w ~= nil then noctalia.state.set(KEY.tdp_w, kv.tdp_w) end
     if kv.refresh_rates ~= nil then noctalia.state.set(KEY.refresh_rates, kv.refresh_rates) end
     if kv.refresh_current ~= nil then noctalia.state.set(KEY.refresh_current, kv.refresh_current) end
+    if kv.vrr_supported ~= nil then noctalia.state.set(KEY.vrr_supported, kv.vrr_supported) end
+    if kv.vrr_enabled ~= nil then noctalia.state.set(KEY.vrr_enabled, kv.vrr_enabled) end
     if kv.on_ac ~= nil then noctalia.state.set(KEY.on_ac, kv.on_ac) end
     if kv.battery_pct ~= nil then noctalia.state.set(KEY.battery, kv.battery_pct) end
     if kv.charge_limit_pct ~= nil then noctalia.state.set(KEY.charge_limit, kv.charge_limit_pct) end
@@ -150,6 +152,125 @@ local function poll_update()
     if kv.os_version ~= nil then noctalia.state.set(KEY.os_version, kv.os_version) end
     if kv.os_staged ~= nil then noctalia.state.set(KEY.os_staged, kv.os_staged) end
     if kv.os_rollback ~= nil then noctalia.state.set(KEY.os_rollback, kv.os_rollback) end
+  end)
+end
+
+-- ----------------------------------------------------------------
+-- Display scale + night mode + Wi-Fi + first-run state
+-- (audit rows 28/29/22, P3-19/P3-17/P2-12)
+-- ----------------------------------------------------------------
+-- Scale: the live value comes from `niri msg -j outputs`,
+-- reduced to one KV line by a python one-liner (same pattern as
+-- the update poll: the full JSON is too large for a callback's
+-- CPU budget). The internal panel (eDP-*) wins; logical.scale
+-- is the effective scale. Applying goes through the niri CLI
+-- output verb (`niri msg output <conn> scale <v>`), the same
+-- verb the displays plugin's helper uses; the follow-up poll
+-- is the read-back. Live-only by design here: the image config
+-- pins 1.5, so a reboot returns to 1.5 unless the choice is
+-- also made in the displays panel (which persists to kdl).
+local DISPLAY_POLL_CMD = "NIRI_SOCKET=$(ls -t ${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/niri.*.sock 2>/dev/null | head -1)"
+  .. " python3 -c 'import json,subprocess;"
+  .. "d=json.loads(subprocess.check_output([\"niri\",\"msg\",\"-j\",\"outputs\"]));"
+  .. "ks=sorted(d.keys(),key=lambda k:(not k.startswith(\"eDP\"),k));"
+  .. "s=\"\";"
+  .. "\nfor k in ks:"
+  .. "\n l=d[k].get(\"logical\") or {}"
+  .. "\n if l.get(\"scale\") is not None:"
+  .. "\n  s=\"%g\" % l[\"scale\"]; break"
+  .. "\nprint(\"display_scale=\"+s)'"
+
+local SCALE_APPLY_CMD = "NIRI_SOCKET=$(ls -t ${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/niri.*.sock 2>/dev/null | head -1)"
+  .. " python3 -c 'import json,subprocess,sys;"
+  .. "v=sys.argv[1];"
+  .. "d=json.loads(subprocess.check_output([\"niri\",\"msg\",\"-j\",\"outputs\"]));"
+  .. "ks=sorted(d.keys(),key=lambda k:(not k.startswith(\"eDP\"),k));"
+  .. "c=ks[0] if ks else \"\";"
+  .. "sys.exit(subprocess.call([\"niri\",\"msg\",\"output\",c,\"scale\",v])) if c else sys.exit(1)'"
+
+local function poll_display()
+  noctalia.runAsync({ "sh", "-c", DISPLAY_POLL_CMD }, function(result)
+    if result == nil or result.stdout == nil then
+      return
+    end
+    local kv = parse_kv(result.stdout)
+    if kv.display_scale ~= nil then noctalia.state.set(KEY.display_scale, kv.display_scale) end
+  end)
+end
+
+-- Night mode: Noctalia v5.6.0 has a native gamma engine —
+-- `noctalia msg config-get nightlight` reports enabled / force
+-- / temperature_day / temperature_night (verified on device
+-- Dec 28, 2026: config-set nightlight.force true logs
+-- "[gamma] target 4000K (force=true)" in the noctalia journal
+-- and the temperature is applied at output gamma, so screen-
+-- shots, which capture pre-gamma pixels, do not show it).
+-- The toggle is the FORCED mode (temperature_night, now,
+-- regardless of the sun schedule); strength is
+-- temperature_night itself. No gammastep/wlsunset is installed
+-- or needed. The msg nightlight-*-toggle commands return "ok"
+-- but do not reflect in config-get, so the service always sets
+-- explicit values with config-set and reads back here.
+local function poll_night()
+  noctalia.runAsync({ "noctalia", "msg", "config-get", "nightlight" }, function(result)
+    if result == nil or result.stdout == nil then
+      return
+    end
+    for line in result.stdout:gmatch("[^\n]+") do
+      local k, v = line:match("^([%w_]+)%s*=%s*(.-)%s*$")
+      if k == "force" then
+        noctalia.state.set(KEY.night_force, v)
+      elseif k == "temperature_night" then
+        noctalia.state.set(KEY.night_temp, v)
+      end
+    end
+  end)
+end
+
+-- Wi-Fi state for the first-run panel: radio state plus the
+-- active wireless connection name (nmcli, cheap text only).
+local WIFI_POLL_CMD = "printf 'wifi_on=%s\\n' \"$(nmcli radio wifi 2>/dev/null)\";"
+  .. "printf 'wifi_ssid=%s\\n' \"$(nmcli -t -f NAME,TYPE connection show --active 2>/dev/null"
+  .. " | awk -F: '$2==\"802-11-wireless\"{print $1; exit}')\""
+
+local function poll_wifi()
+  noctalia.runAsync({ "sh", "-c", WIFI_POLL_CMD }, function(result)
+    if result == nil or result.stdout == nil then
+      return
+    end
+    local kv = parse_kv(result.stdout)
+    if kv.wifi_on ~= nil then noctalia.state.set(KEY.wifi_on, kv.wifi_on) end
+    if kv.wifi_ssid ~= nil then noctalia.state.set(KEY.wifi_ssid, kv.wifi_ssid) end
+  end)
+end
+
+-- First-run completion flag: a plain file, so it survives
+-- noctalia restarts and plugin updates. Absent = never run.
+local FIRSTRUN_FILE = ".local/state/niello-handheld/firstrun-done"
+local firstrun_autoshown = false
+
+local function poll_firstrun()
+  noctalia.runAsync({ "sh", "-c",
+    "if [ -f \"$HOME/" .. FIRSTRUN_FILE .. "\" ]; then echo firstrun_done=true;"
+      .. " else echo firstrun_done=false; fi" }, function(result)
+    if result == nil or result.stdout == nil then
+      return
+    end
+    local kv = parse_kv(result.stdout)
+    if kv.firstrun_done ~= nil then
+      noctalia.state.set(KEY.firstrun_done, kv.firstrun_done)
+      -- Shown once: on a fresh install (flag absent) the guide
+      -- opens itself shortly after the shell is up. It never
+      -- auto-opens again once the flag exists, and this block
+      -- runs at most once per service start.
+      if kv.firstrun_done == "false" and not firstrun_autoshown then
+        firstrun_autoshown = true
+        noctalia.runAsync({ "sleep", "4" }, function()
+          noctalia.runAsync({ "noctalia", "msg", "panel-open",
+            "akinus/niello-handheld:firstrun" }, function() end)
+        end)
+      end
+    end
   end)
 end
 
@@ -379,6 +500,7 @@ local function run_next()
     end
     poll_state()
     poll_binds()
+    poll_display()
     run_next()
   end
   if kind == "tdp" and type(req.profile) == "string" then
@@ -514,6 +636,66 @@ local function run_next()
       "Terminal opened: approve the Duo push to stage the rollback (applies on next reboot)")
     noctalia.runAsync({ "alacritty", "-e", "sh", "-c",
       "sudo bootc rollback; echo; echo 'Press Enter to close'; read _" }, done)
+  elseif kind == "scale_set" and type(req.scale) == "string" then
+    -- niri output scale verb on the internal panel, resolved
+    -- inside the command; done() re-polls the live scale as
+    -- the read-back. Live-only (see poll_display header).
+    noctalia.runAsync({ "sh", "-c", SCALE_APPLY_CMD .. " " .. req.scale }, done)
+  elseif kind == "night_set" and type(req.on) == "boolean" then
+    noctalia.runAsync({ "noctalia", "msg", "config-set", "nightlight.force",
+      req.on and "true" or "false" }, function(result)
+      busy = false
+      if result ~= nil and result.code ~= nil and result.code ~= 0 then
+        set_error(trim((result.stderr or "") .. " " .. (result.stdout or "")))
+      end
+      poll_night()
+      run_next()
+    end)
+  elseif kind == "night_temp" and type(req.temp) == "number" then
+    noctalia.runAsync({ "noctalia", "msg", "config-set", "nightlight.temperature_night",
+      tostring(req.temp) }, function(result)
+      busy = false
+      if result ~= nil and result.code ~= nil and result.code ~= 0 then
+        set_error(trim((result.stderr or "") .. " " .. (result.stdout or "")))
+      end
+      poll_night()
+      run_next()
+    end)
+  elseif kind == "firstrun_done" then
+    -- Finish or skip: write the flag, close the guide. The
+    -- flag is the only record; deleting the file re-arms the
+    -- first-run auto-open on the next service start.
+    noctalia.runAsync({ "sh", "-c",
+      "mkdir -p \"$HOME/.local/state/niello-handheld\" && touch \"$HOME/"
+        .. FIRSTRUN_FILE .. "\"" }, function(result)
+      busy = false
+      if result ~= nil and result.code ~= nil and result.code ~= 0 then
+        set_error(trim((result.stderr or "") .. " " .. (result.stdout or "")))
+      end
+      noctalia.runAsync({ "noctalia", "msg", "panel-close",
+        "akinus/niello-handheld:firstrun" }, function() end)
+      poll_firstrun()
+      run_next()
+    end)
+  elseif kind == "open_firstrun" then
+    noctalia.runAsync({ "noctalia", "msg", "panel-open",
+      "akinus/niello-handheld:firstrun" }, done)
+    noctalia.runAsync({ "noctalia", "msg", "panel-toggle",
+      "akinus/niello-handheld:quick" }, function() end)
+  elseif kind == "open_network" then
+    -- Deep-link into Noctalia's existing control-center
+    -- network tab (verified on device Dec 28, 2026:
+    -- panel-open control-center network lands on the network
+    -- surface); the guide closes behind it.
+    noctalia.runAsync({ "noctalia", "msg", "panel-open",
+      "control-center", "network" }, done)
+    noctalia.runAsync({ "noctalia", "msg", "panel-close",
+      "akinus/niello-handheld:firstrun" }, function() end)
+  elseif kind == "open_steam" then
+    -- Launch the Steam Flatpak detached (systemd-run returns
+    -- at once; the client keeps running in its own scope).
+    noctalia.runAsync({ "systemd-run", "--user", "--quiet",
+      "flatpak", "run", "com.valvesoftware.Steam" }, done)
   elseif kind == "reset_input" then
     -- Spec 7.4 config-corruption escape: remove user overrides and
     -- restart Tongs; shipped profiles in the image take over.
@@ -566,6 +748,10 @@ poll_binds()
 poll_actions()
 poll_update()
 poll_games()
+poll_display()
+poll_night()
+poll_wifi()
+poll_firstrun()
 set_status("Niello Handheld engine running")
 
 -- Poll on a slow timer via a self-rescheduling async sleep.
@@ -579,6 +765,9 @@ local function loop()
     if loop_ticks % 12 == 0 then
       poll_update()
       poll_games()
+      poll_display()
+      poll_night()
+      poll_wifi()
     end
     if noctalia.state.get(KEY.binds) == nil then
       poll_binds()

@@ -16,8 +16,22 @@ Entries:
   the active TDP profile and wattage, and battery in the tooltip.
 - Panel `quick`: quick settings (TDP profile, refresh rate, Wi-Fi,
   on-screen keyboard, lock, input config reset, and the entry to
-  the keybind surface).
+  the keybind surface). Since 0.3.8 also: a display scale picker
+  (1.25 / 1.5 / 1.75 via the niri output verb, read back from
+  `niri msg outputs`; live-only — the image config pins 1.5 at
+  boot) and a night-mode row driving Noctalia's native gamma
+  engine (`nightlight.force` plus the night temperature, read
+  back via `noctalia msg config-get nightlight`; no external
+  colour-temperature tool is needed).
   Toggle it with: noctalia msg panel-toggle akinus/niello-handheld:quick
+- Panel `firstrun`: the first-run guide (Wi-Fi, Steam sign-in and
+  library adoption, pad basics, done). Auto-opens once on a fresh
+  install when the completion flag
+  `~/.local/state/niello-handheld/firstrun-done` is absent;
+  finishing or skipping writes the flag so it never auto-opens
+  again. Re-open any time from the quick panel's "First-run guide"
+  button.
+  Toggle it with: noctalia msg panel-toggle akinus/niello-handheld:firstrun
 - Panel `pin`: gamepad PIN pad for session unlock.
   Toggle it with: noctalia msg panel-toggle akinus/niello-handheld:pin
 - Panel `keybinds`: keybind settings for the InputPlumber shell

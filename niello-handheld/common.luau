@@ -40,6 +40,17 @@ M.KEY = {
   focused_app = "focused_app", -- string: app id of the focused window (tongs state), "" = none
   games = "games",             -- table: per-game override rows from `tongs game list`
   game_msg = "game_msg",       -- string: last per-game action result
+  firstrun_done = "firstrun_done", -- string: "true" when the first-run flag file exists (service-polled)
+  wifi_on = "wifi_on",         -- string: "enabled" | "disabled" (nmcli radio wifi)
+  wifi_ssid = "wifi_ssid",     -- string: active Wi-Fi connection name, "" = none
+  display_scale = "display_scale", -- string: live output scale from niri outputs ("1.5"), "" = unknown
+  night_force = "night_force", -- string: "true" | "false" (Noctalia nightlight.force)
+  night_temp = "night_temp",   -- string: nightlight temperature_night in K ("4000")
+  vrr_supported = "vrr_supported", -- string: "true" | "false" (tongs state), "" = unknown
+  vrr_enabled = "vrr_enabled", -- string: "true" | "false" (tongs state), "" = unknown
+  audio_sinks = "audio_sinks", -- table: { name, desc, vol, mute } sink rows from the service's pactl poll
+  audio_default = "audio_default", -- string: node name of the default sink, "" = unknown
+  audio_streams = "audio_streams", -- table: { id, name, vol } sink-input rows from the service's pactl poll
 }
 
 function M.issue(kind, extra)

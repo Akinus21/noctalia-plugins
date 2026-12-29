@@ -1,6 +1,6 @@
 id = "akinus/niello-handheld"
 name = "Niello Handheld"
-version = "0.3.7"
+version = "0.3.8"
 plugin_api = 28
 author = "akinus"
 license = "GPL-3.0-or-later"
@@ -42,6 +42,15 @@ width = 360
 height = 520
 placement = "floating"
 position = "center"
+
+[[panel]]
+id = "firstrun"
+entry = "firstrun.luau"
+width = 640
+height = 800
+placement = "floating"
+position = "center"
+capture_keys = ["left", "right", "up", "down", "return", "kp_enter"]
 
 [[panel]]
 id = "pergame"
