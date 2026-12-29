@@ -5,7 +5,7 @@
 -- One surface for the 90% case — "resume the game I was
 -- playing": running titles first, then installed Steam games
 -- and BoilR non-Steam shortcuts, most recently played first,
--- with capsule artwork and playtime. Guide keeps the stock
+-- as artwork tiles with playtime. Guide tap keeps the stock
 -- launcher (Gabriel's Dec 24, 2026 decision); this panel is
 -- reached from the quick settings Games button or by holding
 -- Guide (Tongs' tap/hold split).
@@ -18,9 +18,10 @@
 -- the game's window appears, as for any launch.
 --
 -- Navigation: same grid cursor as the other panels
--- (common.new_nav). Rows are ui.row with closure onClick —
--- string specs with arguments never fire (Dec 25, 2026);
--- the spec string is only the cursor's identity for the row.
+-- (common.new_nav). Tiles are laid out four across; each
+-- tile is a ui.row with closure onClick — string specs with
+-- arguments never fire (Dec 25, 2026); the spec string is
+-- only the cursor's identity for the tile.
 
 local common = require("./common.luau")
 local KEY = common.KEY
@@ -28,9 +29,10 @@ local KEY = common.KEY
 local nav = common.new_nav()
 local is_open = false
 
--- Rows that fit the 800 px panel under the header; recency
--- order means the tail beyond this is stale by construction.
-local MAX_ROWS = 12
+-- Four tiles across and three down fit the 640x800 panel:
+-- running titles first, then most recently played.
+local COLS = 4
+local MAX_TILES = COLS * 3
 
 local function entries()
   local rows = noctalia.state.get(KEY.library)
@@ -39,7 +41,7 @@ local function entries()
   end
   local out = {}
   for i, e in ipairs(rows) do
-    if i > MAX_ROWS then
+    if i > MAX_TILES then
       break
     end
     table.insert(out, e)
@@ -57,63 +59,85 @@ end
 
 local click_handlers = { onLaunch = onLaunch }
 
-local function entry_row(e)
+local function entry_tile(e)
   local spec = spec_for(e)
   local current = nav.is_current(spec)
-  local kids = {}
+  local art
   if e.artwork ~= "" then
-    table.insert(kids, ui.image({
+    art = ui.image({
       path = e.artwork,
-      width = 40,
-      height = 60,
+      width = 88,
+      height = 132,
       fit = "cover",
-      radius = 6,
-    }))
+      radius = 8,
+    })
   else
-    table.insert(kids, ui.row({
-      width = 40,
-      height = 60,
+    art = ui.row({
+      width = 88,
+      height = 132,
       align = "center",
       justify = "center",
       fill = "surface_variant",
-      radius = 6,
+      radius = 8,
     }, {
       ui.glyph({
         name = e.kind == "steam" and "gamepad-2" or "app-window",
-        size = 18,
+        size = 24,
         color = "on_surface_variant",
       }),
+    })
+  end
+
+  local kids = { art }
+  if e.running then
+    table.insert(kids, ui.label({
+      text = "RUNNING",
+      fontSize = 10,
+      color = "primary",
+      maxWidth = 132,
+      maxLines = 1,
     }))
   end
-  table.insert(kids, ui.column({ gap = 2 }, {
-    ui.label({
-      text = e.name,
-      fontSize = 15,
-      color = current and "primary" or "on_surface",
-      maxWidth = 520,
-      maxLines = 1,
-    }),
-    ui.label({
-      text = e.meta,
-      fontSize = 12,
-      color = e.running and "primary" or "on_surface_variant",
-    }),
+  table.insert(kids, ui.label({
+    text = e.name,
+    fontSize = 13,
+    color = current and "primary" or "on_surface",
+    wrap = true,
+    maxWidth = 132,
+    maxLines = 2,
   }))
+  table.insert(kids, ui.label({
+    text = e.meta,
+    fontSize = 11,
+    color = e.running and "primary" or "on_surface_variant",
+    wrap = true,
+    maxWidth = 132,
+    maxLines = 2,
+  }))
+
   return ui.row({
-    gap = 10,
-    align = "center",
-    padding = 8,
+    width = 146,
+    gap = 0,
+    align = "start",
+    justify = "center",
+    padding = 6,
     fill = current and "surface_variant" or nil,
     radius = 8,
     onClick = function() onLaunch(e.id) end,
-  }, kids)
+  }, {
+    ui.column({ gap = 4, align = "center" }, kids),
+  })
 end
 
 function render()
   local list = entries()
   local grid = {}
-  for _, e in ipairs(list) do
-    table.insert(grid, { spec_for(e) })
+  for i, e in ipairs(list) do
+    local line_idx = math.floor((i - 1) / COLS) + 1
+    if grid[line_idx] == nil then
+      grid[line_idx] = {}
+    end
+    table.insert(grid[line_idx], spec_for(e))
   end
   nav.set_grid(grid)
 
@@ -131,38 +155,13 @@ function render()
       maxWidth = 560,
     }))
   else
-    local shown_running_header = false
-    local shown_recent_header = false
-    for _, e in ipairs(list) do
-      if e.running then
-        -- Running entries sort first (Tongs); one header
-        -- above the group is enough.
-        if not shown_running_header then
-          shown_running_header = true
-          table.insert(lines, ui.label({
-            text = "Running",
-            fontSize = 12,
-            color = "primary",
-          }))
-        end
-      elseif not shown_recent_header then
-        shown_recent_header = true
-        local any_running = false
-        for _, x in ipairs(list) do
-          if x.running then
-            any_running = true
-            break
-          end
-        end
-        if any_running then
-          table.insert(lines, ui.label({
-            text = "Recent",
-            fontSize = 12,
-            color = "on_surface_variant",
-          }))
-        end
+    local tiles = {}
+    for i, e in ipairs(list) do
+      table.insert(tiles, entry_tile(e))
+      if #tiles == COLS or i == #list then
+        table.insert(lines, ui.row({ gap = 8, align = "start" }, tiles))
+        tiles = {}
       end
-      table.insert(lines, entry_row(e))
     end
   end
   panel.render(ui.column({ gap = 8, padding = 12 }, lines))
