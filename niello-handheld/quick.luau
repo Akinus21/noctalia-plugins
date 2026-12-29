@@ -46,6 +46,19 @@ local function refresh_rates()
   return rates
 end
 
+-- Audio tables from the service's pactl poll (audit row 31).
+local function audio_sinks()
+  local v = noctalia.state.get(KEY.audio_sinks)
+  if type(v) == "table" then return v end
+  return {}
+end
+
+local function audio_streams()
+  local v = noctalia.state.get(KEY.audio_streams)
+  if type(v) == "table" then return v end
+  return {}
+end
+
 -- The panel's button grid, in render order (click specs). The
 -- refresh row is built from the same rate list the row renders,
 -- so the cursor grid always matches the visible buttons.
@@ -54,20 +67,39 @@ local function quick_grid()
   for _, hz in ipairs(refresh_rates()) do
     table.insert(refresh_row_specs, "onRefresh:" .. hz)
   end
-  return {
+  local grid = {
     { "onTdp:silent", "onTdp:performance", "onTdp:turbo", "onTdp:turbo-ac" },
     { "onCharge:80", "onCharge:100" },
     refresh_row_specs,
+    { "onVrr:off", "onVrr:on" },
     { "onOverlay:off", "onOverlay:fps", "onOverlay:full" },
     { "onFps:0", "onFps:30", "onFps:40", "onFps:60", "onFps:120" },
     { "onScale:1.25", "onScale:1.5", "onScale:1.75" },
     { "onNight:off", "onNight:on" },
     { "onNightTemp:3000", "onNightTemp:4000", "onNightTemp:5000" },
-    { "onWifi:on", "onWifi:off", "onOsk", "onLock" },
-    { "onResetInput", "onKeybinds", "onPergame", "onFirstRun" },
-    { "onUpdateCheck", "onUpdateReboot" },
-    { "onRollback" },
   }
+  -- Audio rows are dynamic: one button per live sink, the
+  -- default sink's volume steppers, then one stepper pair per
+  -- running stream (same order audio_row renders them).
+  local sink_specs = {}
+  for _, s in ipairs(audio_sinks()) do
+    table.insert(sink_specs, "onSink:" .. s.name)
+  end
+  if #sink_specs > 0 then
+    table.insert(grid, sink_specs)
+    table.insert(grid, { "onVolDown", "onVolUp" })
+    for _, st in ipairs(audio_streams()) do
+      table.insert(grid, {
+        "onStreamVol:" .. st.id .. ":-5",
+        "onStreamVol:" .. st.id .. ":5",
+      })
+    end
+  end
+  table.insert(grid, { "onWifi:on", "onWifi:off", "onOsk", "onLock" })
+  table.insert(grid, { "onResetInput", "onKeybinds", "onPergame", "onFirstRun" })
+  table.insert(grid, { "onUpdateCheck", "onUpdateReboot" })
+  table.insert(grid, { "onRollback" })
+  return grid
 end
 
 local function header()
@@ -288,10 +320,122 @@ local function refresh_row()
   for _, hz in ipairs(refresh_rates()) do
     table.insert(btns, btn(hz))
   end
-  return ui.column({ gap = 6, padding = 8 }, {
+  -- VRR (spec 9.3, audit row 27): an independent toggle under
+  -- the fixed rates. State is niri's own read-back via
+  -- `tongs state` (vrr_supported / vrr_enabled from the Outputs
+  -- reply), so the marker only shows what the panel is really
+  -- doing. Note the fixed-rate row above and VRR interact:
+  -- with VRR on, the panel varies refresh within the current
+  -- mode's range instead of holding the fixed rate.
+  local vrr_on = common.state_str(KEY.vrr_enabled) == "true"
+  local vrr_ok = common.state_str(KEY.vrr_supported)
+  local function vbtn(label, which, is_cur)
+    return ui.button({
+      text = label .. (is_cur and " *" or ""),
+      variant = nav.is_current("onVrr:" .. which) and "primary"
+        or (is_cur and "default" or "outline"),
+      onClick = function() onVrr(which) end,
+    })
+  end
+  local lines = {
     ui.label({ text = "Refresh rate", color = "primary" }),
     ui.row({ gap = 8 }, btns),
-  })
+    ui.label({
+      text = "VRR (FreeSync)" .. (vrr_ok == "false" and " — not supported on this panel" or ""),
+      color = "primary",
+    }),
+  }
+  if vrr_ok ~= "false" then
+    table.insert(lines, ui.row({ gap = 8 }, {
+      vbtn("Off", "off", not vrr_on),
+      vbtn("On", "on", vrr_on),
+    }))
+  end
+  return ui.column({ gap = 6, padding = 8 }, lines)
+end
+
+-- Audio (audit row 31): output picker + per-app volume, on
+-- PipeWire via the service's pactl poll/actions. Noctalia's
+-- own control centre has the same data, but plugin API 28
+-- exposes none of it to plugins, so the service polls pactl
+-- itself (see service.luau). The picker lists the sinks that
+-- exist right now (speakers; a Bluetooth sink appears when a
+-- headset connects); picking one sets the default AND moves
+-- live streams. Volume steppers act on the default sink;
+-- each running stream gets its own stepper pair.
+local function short_desc(s)
+  local d = s.desc or s.name
+  if s.name:sub(1, 12) == "bluez_output" then
+    return "Bluetooth"
+  end
+  if #d > 26 then
+    d = d:sub(1, 26)
+  end
+  return d
+end
+
+local function audio_row()
+  local sinks = audio_sinks()
+  local default = common.state_str(KEY.audio_default)
+  local lines = {
+    ui.label({ text = "Audio output", color = "primary" }),
+  }
+  if #sinks == 0 then
+    table.insert(lines, ui.label({
+      text = "No output devices found",
+      color = "on_surface_variant", wrap = true, maxWidth = 460,
+    }))
+    return ui.column({ gap = 6, padding = 8 }, lines)
+  end
+  local pick = {}
+  local def_vol = ""
+  for _, s in ipairs(sinks) do
+    if s.name == default then def_vol = s.vol end
+    table.insert(pick, ui.button({
+      text = short_desc(s) .. (s.name == default and " *" or ""),
+      variant = nav.is_current("onSink:" .. s.name) and "primary"
+        or (s.name == default and "default" or "outline"),
+      onClick = function() onSink(s.name) end,
+    }))
+  end
+  table.insert(lines, ui.row({ gap = 8 }, pick))
+  table.insert(lines, ui.label({
+    text = "Volume" .. (def_vol ~= "" and (" (" .. def_vol .. "%)") or ""),
+    color = "primary",
+  }))
+  table.insert(lines, ui.row({ gap = 8 }, {
+    ui.button({
+      text = "- 5%",
+      variant = nav.is_current("onVolDown") and "primary" or "outline",
+      onClick = "onVolDown",
+    }),
+    ui.button({
+      text = "+ 5%",
+      variant = nav.is_current("onVolUp") and "primary" or "outline",
+      onClick = "onVolUp",
+    }),
+  }))
+  for _, st in ipairs(audio_streams()) do
+    local nm = st.name
+    if #nm > 28 then nm = nm:sub(1, 28) end
+    table.insert(lines, ui.label({
+      text = nm .. (st.vol ~= "" and (" — " .. st.vol .. "%") or ""),
+      color = "on_surface_variant", wrap = true, maxWidth = 460,
+    }))
+    table.insert(lines, ui.row({ gap = 8 }, {
+      ui.button({
+        text = "- 5%",
+        variant = nav.is_current("onStreamVol:" .. st.id .. ":-5") and "primary" or "outline",
+        onClick = function() onStreamVol(st.id, "-5") end,
+      }),
+      ui.button({
+        text = "+ 5%",
+        variant = nav.is_current("onStreamVol:" .. st.id .. ":5") and "primary" or "outline",
+        onClick = function() onStreamVol(st.id, "5") end,
+      }),
+    }))
+  end
+  return ui.column({ gap = 6, padding = 8 }, lines)
 end
 
 local function system_row()
@@ -395,6 +539,7 @@ function render()
     display_row(),
     night_row(),
     perf_row(),
+    audio_row(),
     system_row(),
     update_row(),
     status_row(),
@@ -422,6 +567,40 @@ end
 
 function onRefresh(hz)
   common.issue("refresh", { hz = tonumber(hz) })
+end
+
+function onVrr(which)
+  common.issue("vrr", { on = which == "on" })
+end
+
+function onSink(name)
+  common.issue("audio_default", { name = name })
+end
+
+function onVolDown()
+  local def = common.state_str(KEY.audio_default)
+  if def ~= "" then
+    common.issue("audio_sink_vol", { name = def, delta = -5 })
+  end
+end
+
+function onVolUp()
+  local def = common.state_str(KEY.audio_default)
+  if def ~= "" then
+    common.issue("audio_sink_vol", { name = def, delta = 5 })
+  end
+end
+
+function onStreamVol(id, delta)
+  -- Nav dispatch passes one arg ("<id>:<delta>"); a pointer
+  -- click passes both. Normalise here.
+  if delta == nil and type(id) == "string" then
+    local i, d = id:match("^([^:]+):(.+)$")
+    if i ~= nil then
+      id, delta = i, d
+    end
+  end
+  common.issue("audio_stream_vol", { id = id, delta = tonumber(delta) })
 end
 
 function onOverlay(level)
@@ -506,6 +685,11 @@ local click_handlers = {
   onTdp = onTdp,
   onCharge = onCharge,
   onRefresh = onRefresh,
+  onVrr = onVrr,
+  onSink = onSink,
+  onVolDown = onVolDown,
+  onVolUp = onVolUp,
+  onStreamVol = onStreamVol,
   onOverlay = onOverlay,
   onFps = onFps,
   onScale = onScale,
@@ -560,6 +744,21 @@ noctalia.state.watch(KEY.night_force, function()
   if is_open then render() end
 end)
 noctalia.state.watch(KEY.night_temp, function()
+  if is_open then render() end
+end)
+noctalia.state.watch(KEY.vrr_enabled, function()
+  if is_open then render() end
+end)
+noctalia.state.watch(KEY.vrr_supported, function()
+  if is_open then render() end
+end)
+noctalia.state.watch(KEY.audio_sinks, function()
+  if is_open then render() end
+end)
+noctalia.state.watch(KEY.audio_default, function()
+  if is_open then render() end
+end)
+noctalia.state.watch(KEY.audio_streams, function()
   if is_open then render() end
 end)
 noctalia.state.watch(KEY.refresh_rates, function()

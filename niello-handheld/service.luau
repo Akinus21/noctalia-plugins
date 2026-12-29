@@ -487,6 +487,86 @@ local function poll_games()
 end
 
 -- ----------------------------------------------------------------
+-- Audio state (audit row 31, P2-13)
+-- ----------------------------------------------------------------
+-- What Noctalia's own plumbing exposes to plugins: the shell's
+-- PipeWire service drives its control-centre mixer (output
+-- device + per-stream "Application Volumes"), but plugin API
+-- 28 has NO audio namespace — no sink enumeration, no stream
+-- list, no setters (checked against the v5.6.0 binary's msg
+-- command list on device, Dec 28, 2026: volume commands cover
+-- only the default sink's level/mute and the mic). So the
+-- service polls PipeWire directly through pactl (the stack is
+-- PipeWire + pipewire-pulse; wpctl agrees), reduced to tab
+-- rows by a python one-liner — the UPDATE_POLL_CMD pattern.
+-- Rows: "default<TAB><node name>", then one
+-- "sink<TAB>name<TAB>desc<TAB>vol%<TAB>mute" per sink and one
+-- "stream<TAB>id<TAB>name<TAB>vol%" per sink input. Text is
+-- tab/newline-sanitised in the one-liner.
+local AUDIO_POLL_CMD = "python3 -c 'import re,subprocess\n"
+  .. "def run(a):\n"
+  .. " return subprocess.run(a,capture_output=True,text=True).stdout\n"
+  .. "def clean(s):\n"
+  .. " return s.replace(chr(9),\" \").strip()\n"
+  .. "print(\"default\\t\"+run([\"pactl\",\"get-default-sink\"]).strip())\n"
+  .. "sinks=[];cur=None\n"
+  .. "for line in run([\"pactl\",\"list\",\"sinks\"]).splitlines():\n"
+  .. " m=re.match(r\"Sink #(\\d+)\",line)\n"
+  .. " if m:\n"
+  .. "  cur={\"id\":m.group(1)};sinks.append(cur);continue\n"
+  .. " if cur is None: continue\n"
+  .. " s=line.strip()\n"
+  .. " if s.startswith(\"Name:\"): cur[\"name\"]=s[5:].strip()\n"
+  .. " elif s.startswith(\"Description:\"): cur[\"desc\"]=s[12:].strip()\n"
+  .. " elif s.startswith(\"Mute:\"): cur[\"mute\"]=\"1\" if s[5:].strip()==\"yes\" else \"0\"\n"
+  .. " elif s.startswith(\"Volume:\"):\n"
+  .. "  mm=re.search(r\"(\\d+)%\",s);cur[\"vol\"]=mm.group(1) if mm else \"\"\n"
+  .. "for sk in sinks:\n"
+  .. " print(\"sink\\t%s\\t%s\\t%s\\t%s\"%(sk.get(\"name\",\"\"),clean(sk.get(\"desc\",\"\")),sk.get(\"vol\",\"\"),sk.get(\"mute\",\"0\")))\n"
+  .. "streams=[];cur=None\n"
+  .. "for line in run([\"pactl\",\"list\",\"sink-inputs\"]).splitlines():\n"
+  .. " m=re.match(r\"Sink Input #(\\d+)\",line)\n"
+  .. " if m:\n"
+  .. "  cur={\"id\":m.group(1)};streams.append(cur);continue\n"
+  .. " if cur is None: continue\n"
+  .. " s=line.strip()\n"
+  .. " if s.startswith(\"Volume:\"):\n"
+  .. "  mm=re.search(r\"(\\d+)%\",s);cur[\"vol\"]=mm.group(1) if mm else \"\"\n"
+  .. " elif \"application.name\" in s and \"=\" in s: cur[\"app\"]=s.split(\"=\",1)[1].strip().strip(chr(34))\n"
+  .. " elif \"media.name\" in s and \"=\" in s and \"app\" not in cur: cur[\"media\"]=s.split(\"=\",1)[1].strip().strip(chr(34))\n"
+  .. "for st in streams:\n"
+  .. " print(\"stream\\t%s\\t%s\\t%s\"%(st[\"id\"],clean(st.get(\"app\") or st.get(\"media\") or \"Stream\"),st.get(\"vol\",\"\")))'"
+
+local function poll_audio()
+  noctalia.runAsync({ "sh", "-c", AUDIO_POLL_CMD }, function(result)
+    if result == nil or result.stdout == nil then
+      return
+    end
+    local sinks = {}
+    local streams = {}
+    for line in result.stdout:gmatch("[^\n]+") do
+      local f = {}
+      for field in line:gmatch("[^\t]+") do
+        table.insert(f, field)
+      end
+      if f[1] == "default" and f[2] ~= nil then
+        noctalia.state.set(KEY.audio_default, f[2])
+      elseif f[1] == "sink" and f[2] ~= nil then
+        table.insert(sinks, {
+          name = f[2], desc = f[3] or f[2], vol = f[4] or "", mute = f[5] or "0",
+        })
+      elseif f[1] == "stream" and f[2] ~= nil then
+        table.insert(streams, {
+          id = f[2], name = f[3] or "Stream", vol = f[4] or "",
+        })
+      end
+    end
+    noctalia.state.set(KEY.audio_sinks, sinks)
+    noctalia.state.set(KEY.audio_streams, streams)
+  end)
+end
+
+-- ----------------------------------------------------------------
 -- Request execution (panel -> service, serial)
 -- ----------------------------------------------------------------
 
@@ -525,6 +605,7 @@ local function run_next()
     poll_state()
     poll_binds()
     poll_display()
+    poll_audio()
     run_next()
   end
   if kind == "tdp" and type(req.profile) == "string" then
@@ -575,6 +656,33 @@ local function run_next()
       "akinus/niello-handheld:quick" }, function() end)
   elseif kind == "refresh" and type(req.hz) == "number" then
     noctalia.runAsync({ "tongs", "set-refresh", tostring(req.hz) }, done)
+  elseif kind == "vrr" and type(req.on) == "boolean" then
+    -- Tongs owns the niri IPC (same split as refresh): it sets
+    -- VRR on the internal panel and verifies by read-back
+    -- before exiting 0, so a clean return means niri's outputs
+    -- really report the requested vrr_enabled.
+    noctalia.runAsync({ "tongs", "set-vrr", req.on and "on" or "off" }, done)
+  elseif kind == "audio_default" and type(req.name) == "string"
+      and req.name:match("^[%w%.%-%_]+$") ~= nil then
+    -- Output picker: set the default sink, then move every
+    -- live stream onto it so running apps follow the pick
+    -- (WirePlumber only reroutes NEW streams on a default
+    -- change). The name is a PipeWire node name from the
+    -- service's own poll; the pattern check keeps it a single
+    -- shell-safe token for the move loop.
+    noctalia.runAsync({ "sh", "-c",
+      "pactl set-default-sink '" .. req.name .. "' && "
+        .. "for i in $(pactl list short sink-inputs | cut -f1); do "
+        .. "pactl move-sink-input \"$i\" '" .. req.name .. "' 2>/dev/null || true; done" }, done)
+  elseif kind == "audio_sink_vol" and type(req.name) == "string"
+      and req.name:match("^[%w%.%-%_]+$") ~= nil
+      and type(req.delta) == "number" then
+    noctalia.runAsync({ "pactl", "set-sink-volume", req.name,
+      (req.delta >= 0 and "+" or "-") .. tostring(math.abs(req.delta)) .. "%" }, done)
+  elseif kind == "audio_stream_vol" and type(req.id) == "string"
+      and req.id:match("^%d+$") ~= nil and type(req.delta) == "number" then
+    noctalia.runAsync({ "pactl", "set-sink-input-volume", req.id,
+      (req.delta >= 0 and "+" or "-") .. tostring(math.abs(req.delta)) .. "%" }, done)
   elseif kind == "wifi" and type(req.on) == "boolean" then
     noctalia.runAsync({ "nmcli", "radio", "wifi", req.on and "on" or "off" }, done)
   elseif kind == "brightness" and type(req.pct) == "number" then
@@ -772,6 +880,7 @@ poll_binds()
 poll_actions()
 poll_update()
 poll_games()
+poll_audio()
 poll_display()
 poll_night()
 poll_wifi()
@@ -785,6 +894,7 @@ local loop_ticks = 0
 local function loop()
   noctalia.runAsync({ "sleep", "5" }, function()
     poll_state()
+    poll_audio()
     loop_ticks = loop_ticks + 1
     firstrun_autoshow_tick(loop_ticks)
     if loop_ticks % 12 == 0 then
