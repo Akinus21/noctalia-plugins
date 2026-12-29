@@ -156,6 +156,40 @@ local function poll_update()
 end
 
 -- ----------------------------------------------------------------
+-- Storage free space (audit row 21, P2-14)
+-- ----------------------------------------------------------------
+-- One line per filesystem that matters on a handheld: the
+-- home volume (which also holds the adopted Steam library at
+-- ~/.local/share/Steam — same filesystem, stated once with
+-- both names so nobody reads it as two disks) and any mounted
+-- microSD under /run/media. Reduced to a single display string
+-- by a python one-liner, same pattern as the update poll (the
+-- Luau callback stays a cheap KV parse). Values are df's:
+-- shutil.disk_usage reads the same statvfs numbers.
+local STORAGE_POLL_CMD = "python3 -c 'import os,shutil;"
+  .. "u=shutil.disk_usage(os.path.expanduser(\"~\"));"
+  .. "print(\"storage_free=\"+(\"Home / Steam library: %.0f GB free of %.0f GB\"%(u.free/1e9,u.total/1e9)));"
+  .. "m=\"/run/media\";"
+  .. "cards=[os.path.join(m,d) for d in (os.listdir(m) if os.path.isdir(m) else [])];"
+  .. "print(\"storage_card=\"+(\"microSD: %.0f GB free of %.0f GB\"%((lambda v:(v.free/1e9,v.total/1e9))(shutil.disk_usage(cards[0]))) if cards else \"\"))'"
+
+local function poll_storage()
+  noctalia.runAsync({ "sh", "-c", STORAGE_POLL_CMD }, function(result)
+    if result == nil or result.stdout == nil then
+      return
+    end
+    local kv = parse_kv(result.stdout)
+    if kv.storage_free ~= nil and kv.storage_free ~= "" then
+      local line = kv.storage_free
+      if kv.storage_card ~= nil and kv.storage_card ~= "" then
+        line = line .. " · " .. kv.storage_card
+      end
+      noctalia.state.set(KEY.storage, line)
+    end
+  end)
+end
+
+-- ----------------------------------------------------------------
 -- Display scale + night mode + Wi-Fi + first-run state
 -- (audit rows 28/29/22, P3-19/P3-17/P2-12)
 -- ----------------------------------------------------------------
@@ -875,6 +909,7 @@ poll_state()
 poll_binds()
 poll_actions()
 poll_update()
+poll_storage()
 poll_games()
 poll_audio()
 poll_display()
@@ -895,6 +930,7 @@ local function loop()
     firstrun_autoshow_tick(loop_ticks)
     if loop_ticks % 12 == 0 then
       poll_update()
+      poll_storage()
       poll_games()
       poll_display()
       poll_night()

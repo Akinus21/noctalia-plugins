@@ -478,6 +478,7 @@ local function update_row()
   local staged = common.state_str(KEY.os_staged)
   local rollback = common.state_str(KEY.os_rollback)
   local msg = common.state_str(KEY.os_msg)
+  local storage = common.state_str(KEY.storage)
   local function btn(label, spec, handler)
     return ui.button({
       text = label,
@@ -490,6 +491,12 @@ local function update_row()
       text = "System update: " .. (cur ~= "" and cur or "unknown")
         .. (staged ~= "" and (" — staged: " .. staged) or " — up to date"),
       color = "primary",
+      wrap = true,
+      maxWidth = 460,
+    }),
+    ui.label({
+      text = "Storage: " .. (storage ~= "" and storage or "unknown"),
+      color = "on_surface_variant",
       wrap = true,
       maxWidth = 460,
     }),
@@ -777,5 +784,8 @@ noctalia.state.watch(KEY.os_rollback, function()
   if is_open then render() end
 end)
 noctalia.state.watch(KEY.os_msg, function()
+  if is_open then render() end
+end)
+noctalia.state.watch(KEY.storage, function()
   if is_open then render() end
 end)

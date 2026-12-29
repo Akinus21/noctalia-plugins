@@ -38,6 +38,7 @@ M.KEY = {
   fps_limit = "fps_limit",     -- string: global FPS limit in Hz, "0" = off (tongs state, [perf])
   tdp_source = "tdp_source",   -- string: "global" | "per-game:<appid>" (tongs state)
   focused_app = "focused_app", -- string: app id of the focused window (tongs state), "" = none
+  storage = "storage",         -- string: free-space line built by the service (df on home + Steam library, audit row 21)
   games = "games",             -- table: per-game override rows from `tongs game list`
   game_msg = "game_msg",       -- string: last per-game action result
   firstrun_done = "firstrun_done", -- string: "true" when the first-run flag file exists (service-polled)
