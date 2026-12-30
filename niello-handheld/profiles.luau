@@ -53,10 +53,14 @@ local app_id = ""
 local acted = false
 
 -- The panel's current best target app: the resolved app
--- when the daemon reports one, else the polled focus.
+-- when the daemon reports one; else the most recent real
+-- focus (never blanked by a focus loss); else the polled
+-- live focus (old daemons report only that).
 local function target_app()
   local r = common.state_str(KEY.resolved_app)
   if r ~= "" then return r end
+  local l = common.state_str(KEY.last_app)
+  if l ~= "" then return l end
   return common.state_str(KEY.focused_app)
 end
 -- The profile the action buttons act on (the list cursor's
@@ -376,6 +380,7 @@ local function adopt_target()
   end
 end
 noctalia.state.watch(KEY.resolved_app, adopt_target)
+noctalia.state.watch(KEY.last_app, adopt_target)
 noctalia.state.watch(KEY.focused_app, adopt_target)
 noctalia.state.watch(KEY.profiles, function()
   if is_open then render() end

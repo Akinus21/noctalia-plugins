@@ -45,6 +45,7 @@ M.KEY = {
   tdp_source = "tdp_source",   -- string: "global" | "per-game:<appid>" (tongs state)
   focused_app = "focused_app", -- string: app id of the focused window (tongs state), "" = none
   resolved_app = "resolved_app", -- string: app id the current profile resolution belongs to; survives a panel blanking the live focus
+  last_app = "last_app", -- string: app id of the most recent real window focus; never blanked by a focus loss
   storage = "storage",         -- string: free-space line built by the service (df on home + Steam library, audit row 21)
   games = "games",             -- table: per-game override rows from `tongs game list`
   library = "library",         -- table: recents rows from `tongs library list` (library home Option C)

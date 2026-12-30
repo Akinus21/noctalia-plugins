@@ -96,6 +96,7 @@ local function poll_state()
     if kv.tdp_source ~= nil then noctalia.state.set(KEY.tdp_source, kv.tdp_source) end
     if kv.focused_app ~= nil then noctalia.state.set(KEY.focused_app, kv.focused_app) end
     if kv.resolved_app ~= nil then noctalia.state.set(KEY.resolved_app, kv.resolved_app) end
+    if kv.last_app ~= nil then noctalia.state.set(KEY.last_app, kv.last_app) end
     -- Keys layer (spec 8.8): this poll feeds only the
     -- persistent bar indicator in status.luau. The layer-change
     -- TOAST is fired by Tongs itself at the moment of change:
