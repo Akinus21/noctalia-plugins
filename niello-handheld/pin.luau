@@ -87,11 +87,13 @@ end
 
 function onOpen(_context)
   is_open = true
+  common.issue("panel_open", { panel = "pin", open = true })
   render()
 end
 
 function onClose()
   is_open = false
+  common.issue("panel_open", { panel = "pin", open = false })
 end
 
 function onDigit(d)

@@ -636,6 +636,295 @@ local function poll_audio()
 end
 
 -- ----------------------------------------------------------------
+-- Network + Bluetooth picker state (audit gap 9 route-around)
+-- ----------------------------------------------------------------
+-- Noctalia's control-centre network/Bluetooth pages never
+-- take pad focus (audit Addition 1b/c), so the picker lives
+-- in this plugin and talks to the system stacks directly:
+-- NetworkManager and BlueZ over the SYSTEM bus, via one
+-- python/Gio helper (the AUDIO_POLL_CMD pattern — a script
+-- reduced to tab rows). No interactive tools are shelled:
+-- nmcli/bluetoothctl are not used for this surface at all.
+-- The helper runs as /usr/bin/python3 with the script as a
+-- single -c argv (no shell quoting anywhere; SSIDs and
+-- addresses travel as separate argv entries), and it pins
+-- DBUS_SYSTEM_BUS_ADDRESS itself because an interpreter from
+-- Homebrew resolves the system bus into its own prefix.
+-- Pairing: the helper calls Device1.Pair, which BlueZ routes
+-- to whatever agent is registered (Noctalia registers one
+-- for its control centre); when no agent answers, BlueZ's
+-- error is surfaced verbatim on the panel — this surface
+-- does not run its own PIN agent.
+local NET_PY = [[import os, sys
+# The system-bus address is set explicitly: this interpreter
+# may be Homebrew's, whose GLib defaults the system bus path
+# to its own prefix and fails to connect (found on device
+# Dec 29, 2026). /usr/bin/python3 is what the service runs.
+os.environ.setdefault("DBUS_SYSTEM_BUS_ADDRESS",
+                      "unix:path=/run/dbus/system_bus_socket")
+import gi
+gi.require_version("Gio", "2.0")
+from gi.repository import Gio, GLib
+
+NM = "org.freedesktop.NetworkManager"
+NM_PATH = "/org/freedesktop/NetworkManager"
+bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
+
+def call(name, path, iface, method, params=None, timeout=15000):
+    return bus.call_sync(name, path, iface, method, params, None,
+                         Gio.DBusCallFlags.NONE, timeout, None)
+
+def getall(name, path, iface):
+    v = call(name, path, "org.freedesktop.DBus.Properties", "GetAll",
+             GLib.Variant("(s)", (iface,)))
+    return v.unpack()[0]
+
+def clean(s):
+    return str(s).replace("\t", " ").replace("\n", " ").strip()
+
+def errmsg(e):
+    # GLib.Error strings arrive as "g-io-error-quark:
+    # GDBus.Error:org.bluez.Error.Failed: br-connection-page-
+    # timeout (36)"; keep the part a human can act on.
+    msg = str(e)
+    if "GDBus.Error:" in msg:
+        msg = msg.split("GDBus.Error:", 1)[1].strip()
+    return clean(msg)
+
+def wifi_devices():
+    out = []
+    devs = call(NM, NM_PATH, NM, "GetDevices").unpack()[0]
+    for dp in devs:
+        try:
+            dprops = getall(NM, dp, "org.freedesktop.NetworkManager.Device")
+        except Exception:
+            continue
+        if dprops.get("DeviceType") == 2:
+            out.append(dp)
+    return out
+
+def saved_wifi():
+    # ssid -> connection path
+    out = {}
+    try:
+        conns = call(NM, NM_PATH + "/Settings",
+                     "org.freedesktop.NetworkManager.Settings",
+                     "ListConnections").unpack()[0]
+    except Exception:
+        return out
+    for cp in conns:
+        try:
+            st = call(NM, cp, "org.freedesktop.NetworkManager.Settings.Connection",
+                      "GetSettings").unpack()[0]
+        except Exception:
+            continue
+        w = st.get("802-11-wireless")
+        if w and "ssid" in w:
+            out[bytes(w["ssid"]).decode("utf-8", "replace")] = cp
+    return out
+
+def scan_aps():
+    # ssid -> [signal, security, active, ap_path, dev_path]
+    best = {}
+    for dp in wifi_devices():
+        wprops = getall(NM, dp, "org.freedesktop.NetworkManager.Device.Wireless")
+        active_ap = wprops.get("ActiveAccessPoint")
+        for app in wprops.get("AccessPoints", []):
+            ap = getall(NM, app, "org.freedesktop.NetworkManager.AccessPoint")
+            ssid = bytes(ap.get("Ssid", b"")).decode("utf-8", "replace")
+            if not ssid:
+                continue
+            sig = int(ap.get("Strength", 0))
+            flags = int(ap.get("Flags", 0))
+            wpa = int(ap.get("WpaFlags", 0))
+            rsn = int(ap.get("RsnFlags", 0))
+            sec = "WPA" if (wpa or rsn) else ("WEP" if (flags & 1) else "Open")
+            act = 1 if app == active_ap else 0
+            cur = best.get(ssid)
+            if cur is None:
+                best[ssid] = [sig, sec, act, app, dp]
+            else:
+                if sig > cur[0]:
+                    cur[0] = sig
+                    cur[1] = sec
+                    cur[3] = app
+                    cur[4] = dp
+                if act:
+                    cur[2] = 1
+    return best
+
+def bluez_objects():
+    om = Gio.DBusObjectManagerClient.new_for_bus_sync(
+        Gio.BusType.SYSTEM, Gio.DBusObjectManagerClientFlags.NONE,
+        "org.bluez", "/", None, None, None)
+    return om.get_objects()
+
+def poll():
+    try:
+        nmprops = getall(NM, NM_PATH, NM)
+        print("wifion\t" + ("1" if nmprops.get("WirelessEnabled") else "0"))
+        known = saved_wifi()
+        best = scan_aps()
+        rows = sorted(best.items(), key=lambda kv: (-kv[1][2], -kv[1][0]))
+        for ssid, (sig, sec, act, _ap, _dp) in rows:
+            print("net\t%s\t%d\t%s\t%d\t%d" % (
+                clean(ssid), sig, sec, act, 1 if ssid in known else 0))
+    except Exception as e:
+        print("err\tWi-Fi: " + errmsg(e))
+    try:
+        devs = []
+        for obj in bluez_objects():
+            ad = obj.get_interface("org.bluez.Adapter1")
+            if ad is not None:
+                v = ad.get_cached_property("Powered")
+                print("bton\t" + ("1" if (v is not None and v.unpack()) else "0"))
+            dv = obj.get_interface("org.bluez.Device1")
+            if dv is not None:
+                def gp(n, d=None):
+                    v = dv.get_cached_property(n)
+                    return v.unpack() if v is not None else d
+                devs.append((gp("Address", ""), gp("Name") or gp("Alias")
+                             or gp("Address", ""), 1 if gp("Connected") else 0,
+                             1 if gp("Paired") else 0))
+        devs.sort(key=lambda d: (-d[2], -d[3], str(d[1]).lower()))
+        for addr, name, conn, pair in devs:
+            print("dev\t%s\t%s\t%d\t%d" % (addr, clean(name), conn, pair))
+    except Exception as e:
+        print("err\tBluetooth: " + errmsg(e))
+
+def wifi_connect(ssid):
+    known = saved_wifi()
+    best = scan_aps()
+    ent = best.get(ssid)
+    if ent is None:
+        print("err\t%s is not in range" % clean(ssid))
+        return
+    _sig, sec, _act, app, dp = ent
+    if ssid in known:
+        call(NM, NM_PATH, NM, "ActivateConnection",
+             GLib.Variant("(ooo)", (known[ssid], dp, app)), timeout=30000)
+        print("ok\tConnecting to %s" % clean(ssid))
+    elif sec == "Open":
+        settings = {
+            "connection": {
+                "id": GLib.Variant("s", ssid),
+                "type": GLib.Variant("s", "802-11-wireless"),
+                "autoconnect": GLib.Variant("b", True),
+            },
+            "802-11-wireless": {
+                "ssid": GLib.Variant("ay", ssid.encode()),
+                "mode": GLib.Variant("s", "infrastructure"),
+            },
+            "ipv4": {"method": GLib.Variant("s", "auto")},
+            "ipv6": {"method": GLib.Variant("s", "auto")},
+        }
+        call(NM, NM_PATH, NM, "AddAndActivateConnection",
+             GLib.Variant("(a{sa{sv}}oo)", (settings, dp, app)), timeout=30000)
+        print("ok\tConnecting to %s" % clean(ssid))
+    else:
+        print("err\tNo saved connection for %s. A secured network needs its "
+              "password saved first (desktop or Noctalia control centre); "
+              "this picker connects saved networks." % clean(ssid))
+
+def wifi_disconnect():
+    nmprops = getall(NM, NM_PATH, NM)
+    done = False
+    for acp in nmprops.get("ActiveConnections", []):
+        aprops = getall(NM, acp, "org.freedesktop.NetworkManager.Connection.Active")
+        if aprops.get("Type") == "802-11-wireless":
+            call(NM, NM_PATH, NM, "DeactivateConnection",
+                 GLib.Variant("(o)", (acp,)))
+            done = True
+    print("ok\tWi-Fi disconnected" if done else "err\tWi-Fi is not connected")
+
+def bt_action(mode, addr):
+    target = None
+    for obj in bluez_objects():
+        dv = obj.get_interface("org.bluez.Device1")
+        if dv is None:
+            continue
+        v = dv.get_cached_property("Address")
+        if v is not None and v.unpack().lower() == addr.lower():
+            target = obj.get_object_path()
+            break
+    if target is None:
+        print("err\tDevice %s not found" % clean(addr))
+        return
+    method = {"bt-connect": "Connect", "bt-disconnect": "Disconnect",
+              "bt-pair": "Pair"}[mode]
+    timeout = 60000 if method in ("Connect", "Pair") else 15000
+    try:
+        call("org.bluez", target, "org.bluez.Device1", method, None,
+             timeout=timeout)
+        print("ok\t%s %s" % (method, clean(addr)))
+    except Exception as e:
+        print("err\t%s failed: %s" % (method, errmsg(e)))
+
+mode = sys.argv[1] if len(sys.argv) > 1 else "poll"
+arg = sys.argv[2] if len(sys.argv) > 2 else ""
+try:
+    if mode == "poll":
+        poll()
+    elif mode == "wifi-connect":
+        wifi_connect(arg)
+    elif mode == "wifi-disconnect":
+        wifi_disconnect()
+    elif mode in ("bt-connect", "bt-disconnect", "bt-pair"):
+        bt_action(mode, arg)
+    else:
+        print("err\tunknown mode " + clean(mode))
+except Exception as e:
+    print("err\t" + errmsg(e))]]
+
+local function poll_networks()
+  noctalia.runAsync({ "/usr/bin/python3", "-c", NET_PY, "poll" }, function(result)
+    if result == nil or result.stdout == nil then
+      return
+    end
+    local networks = {}
+    local devices = {}
+    for line in result.stdout:gmatch("[^\n]+") do
+      local f = {}
+      for field in line:gmatch("[^\t]+") do
+        table.insert(f, field)
+      end
+      if f[1] == "wifion" and f[2] ~= nil then
+        noctalia.state.set(KEY.wifi_radio, f[2])
+      elseif f[1] == "net" and f[2] ~= nil then
+        table.insert(networks, {
+          ssid = f[2],
+          signal = f[3] or "0",
+          security = f[4] or "",
+          active = f[5] == "1",
+          known = f[6] == "1",
+        })
+      elseif f[1] == "bton" and f[2] ~= nil then
+        noctalia.state.set(KEY.bt_on, f[2] == "1" and "true" or "false")
+      elseif f[1] == "dev" and f[2] ~= nil then
+        table.insert(devices, {
+          addr = f[2],
+          name = f[3] or f[2],
+          connected = f[4] == "1",
+          paired = f[5] == "1",
+        })
+      elseif f[1] == "err" and f[2] ~= nil then
+        noctalia.state.set(KEY.net_msg, f[2])
+      end
+    end
+    noctalia.state.set(KEY.wifi_networks, networks)
+    noctalia.state.set(KEY.bt_devices, devices)
+  end)
+end
+
+-- Runs one picker action through the same helper. The
+-- result line ("ok ..."/"err ...") becomes the panel's
+-- net_msg; failures also land on the shared error line.
+-- Ends the serial request (busy/run_next) like game_set.
+-- Forward-declared here; the definition sits after
+-- run_next (it closes over the queue's busy flag).
+local net_action
+
+-- ----------------------------------------------------------------
 -- Request execution (panel -> service, serial)
 -- ----------------------------------------------------------------
 
@@ -802,6 +1091,52 @@ local function run_next()
       "akinus/niello-handheld:keybinds" }, done)
     noctalia.runAsync({ "noctalia", "msg", "panel-toggle",
       "akinus/niello-handheld:quick" }, function() end)
+  elseif kind == "open_netpicker" then
+    -- The network/Bluetooth picker (audit gap 9): open it
+    -- and close quick settings behind it, same shape as
+    -- open_keybinds. A fresh poll rides along so the list
+    -- is current when the panel renders.
+    poll_networks()
+    noctalia.runAsync({ "noctalia", "msg", "panel-toggle",
+      "akinus/niello-handheld:network" }, done)
+    noctalia.runAsync({ "noctalia", "msg", "panel-toggle",
+      "akinus/niello-handheld:quick" }, function() end)
+  elseif kind == "net_refresh" then
+    poll_networks()
+    busy = false
+    run_next()
+  elseif kind == "wifi_connect" and type(req.ssid) == "string"
+      and req.ssid ~= "" and #req.ssid <= 64
+      and req.ssid:find("[\t\n]") == nil then
+    -- The SSID comes from the service's own poll rows; the
+    -- checks keep it a single clean argv entry for the
+    -- helper (which passes it to NetworkManager as data).
+    net_action("wifi-connect", req.ssid)
+  elseif kind == "wifi_disconnect" then
+    net_action("wifi-disconnect", nil)
+  elseif (kind == "bt_connect" or kind == "bt_disconnect" or kind == "bt_pair")
+      and type(req.addr) == "string"
+      and req.addr:match("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$") ~= nil then
+    -- The address comes from the service's own poll rows;
+    -- the pattern pins it to MAC shape before it becomes
+    -- an argv entry.
+    net_action(kind:gsub("_", "-"), req.addr)
+  elseif kind == "panel_open" and type(req.panel) == "string"
+      and req.panel:match("^[%w%-]+$") ~= nil
+      and type(req.open) == "boolean" then
+    -- Panel focus state for Tongs (audit gap 11): a panel
+    -- holding the shell's focus swaps the pad to the panel
+    -- profile, where RT is Enter (activate the highlighted
+    -- item) instead of a mouse click at the pointer's
+    -- resting place. The close only clears the state when
+    -- it names the panel Tongs currently holds, so an
+    -- open/close race between two panels cannot strand the
+    -- state on the wrong one. Startup asserts the cleared
+    -- state once (below), so a service restart cannot leave
+    -- a stale panel held either.
+    noctalia.runAsync({ "busctl", "--user", "call", "org.niello.Tongs",
+      "/org/niello/Tongs", "org.niello.Tongs", "SetPanelOpen", "sb",
+      req.panel, req.open and "true" or "false" }, done)
   elseif kind == "binds_refresh" then
     poll_binds()
     poll_actions()
@@ -935,7 +1270,7 @@ local function run_next()
     -- Spec 7.4 config-corruption escape: remove user overrides and
     -- restart Tongs; shipped profiles in the image take over.
     noctalia.runAsync({ "sh", "-c",
-      "rm -f \"$HOME/.config/niello/tongs.toml\" \"$HOME/.config/inputplumber/profiles/niello-shell.yaml\" \"$HOME/.config/inputplumber/profiles/niello-game.yaml\" \"$HOME/.config/inputplumber/profiles/niello-game-dualsense.yaml\"; systemctl --user restart tongs.service" }, done)
+      "rm -f \"$HOME/.config/niello/tongs.toml\" \"$HOME/.config/inputplumber/profiles/niello-shell.yaml\" \"$HOME/.config/inputplumber/profiles/niello-game.yaml\" \"$HOME/.config/inputplumber/profiles/niello-game-dualsense.yaml\" \"$HOME/.config/inputplumber/profiles/niello-panel.yaml\"; systemctl --user restart tongs.service" }, done)
   elseif kind == "pin_digit" and type(req.digit) == "string" then
     local buf = common.state_str(KEY.pin_buffer) .. req.digit
     noctalia.state.set(KEY.pin_buffer, buf)
@@ -966,6 +1301,33 @@ local function run_next()
   end
 end
 
+-- The picker action runner, defined here so it can close
+-- over the serial queue (see the forward declaration in the
+-- network section above).
+net_action = function(mode, arg)
+  local argv = { "/usr/bin/python3", "-c", NET_PY, mode }
+  if arg ~= nil then
+    table.insert(argv, arg)
+  end
+  noctalia.runAsync(argv, function(result)
+    busy = false
+    local out = trim(result and result.stdout or "")
+    local msg = out:match("^ok\t(.*)$") or out:match("^err\t(.*)$")
+    if msg ~= nil then
+      noctalia.state.set(KEY.net_msg, msg)
+    end
+    if result ~= nil and result.code ~= nil and result.code ~= 0 then
+      set_error(trim((result.stderr or "") .. " " .. out))
+    elseif out:sub(1, 3) == "err" then
+      set_error(msg or out)
+    else
+      set_error("")
+    end
+    poll_networks()
+    run_next()
+  end)
+end
+
 noctalia.state.watch(KEY.request, function()
   local req = noctalia.state.get(KEY.request)
   if type(req) == "table" and type(req.kind) == "string" then
@@ -990,6 +1352,13 @@ poll_display()
 poll_night()
 poll_wifi()
 poll_firstrun()
+poll_networks()
+-- Panel focus state starts cleared on every service start
+-- (audit gap 11): if the service restarted while a panel
+-- was open, Tongs must not keep holding the panel profile.
+noctalia.runAsync({ "busctl", "--user", "call", "org.niello.Tongs",
+  "/org/niello/Tongs", "org.niello.Tongs", "SetPanelOpen", "sb",
+  "", "false" }, function() end)
 set_status("Niello Handheld engine running")
 
 -- Poll on a slow timer via a self-rescheduling async sleep.

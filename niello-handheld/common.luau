@@ -54,6 +54,11 @@ M.KEY = {
   audio_sinks = "audio_sinks", -- table: { name, desc, vol, mute } sink rows from the service's pactl poll
   audio_default = "audio_default", -- string: node name of the default sink, "" = unknown
   audio_streams = "audio_streams", -- table: { id, name, vol } sink-input rows from the service's pactl poll
+  wifi_radio = "wifi_radio",   -- string: "1" | "0" (NetworkManager WirelessEnabled) for the picker; KEY.wifi_on keeps its nmcli "enabled"/"disabled" semantics for the first-run panel
+  wifi_networks = "wifi_networks", -- table: { ssid, signal, security, active, known } rows from the service's NetworkManager D-Bus poll (network picker, audit gap 9)
+  bt_devices = "bt_devices",   -- table: { addr, name, connected, paired } rows from the service's BlueZ D-Bus poll (network picker)
+  bt_on = "bt_on",             -- string: "true" | "false" (BlueZ adapter Powered), "" = unknown
+  net_msg = "net_msg",         -- string: last network/Bluetooth action result for the picker panel
 }
 
 function M.issue(kind, extra)

@@ -59,47 +59,68 @@ local function audio_streams()
   return {}
 end
 
--- The panel's button grid, in render order (click specs). The
--- refresh row is built from the same rate list the row renders,
--- so the cursor grid always matches the visible buttons.
-local function quick_grid()
+-- The panel's button lines, IN RENDER ORDER (audit gap 8,
+-- Dec 29, 2026: the grid previously ran Scale/Night AFTER
+-- Overlay/FPS while the panel renders them BEFORE, and split
+-- the night row's five buttons across two grid lines while
+-- they render on one — the cursor walked a different panel
+-- than the one on screen). Each line also carries the `key`
+-- of the ui.row that renders it: render() hands that key to
+-- the scroll container's revealKey so the view scrolls to
+-- keep the cursor's row visible (the second half of gap 8:
+-- the cursor previously walked onto rows below the fold and
+-- Return changed settings blind). Line order here MUST stay
+-- identical to the render order in render() and to the row
+-- order inside each section function.
+local function quick_lines()
   local refresh_row_specs = {}
   for _, hz in ipairs(refresh_rates()) do
     table.insert(refresh_row_specs, "onRefresh:" .. hz)
   end
-  local grid = {
-    { "onTdp:silent", "onTdp:performance", "onTdp:turbo", "onTdp:turbo-ac" },
-    { "onCharge:80", "onCharge:100" },
-    refresh_row_specs,
-    { "onVrr:off", "onVrr:on" },
-    { "onOverlay:off", "onOverlay:fps", "onOverlay:full" },
-    { "onFps:0", "onFps:30", "onFps:40", "onFps:60", "onFps:120" },
-    { "onScale:1.25", "onScale:1.5", "onScale:1.75" },
-    { "onNight:off", "onNight:on" },
-    { "onNightTemp:3000", "onNightTemp:4000", "onNightTemp:5000" },
+  local lines = {
+    { key = "ln-tdp", specs = { "onTdp:silent", "onTdp:performance", "onTdp:turbo", "onTdp:turbo-ac" } },
+    { key = "ln-charge", specs = { "onCharge:80", "onCharge:100" } },
+    { key = "ln-refresh", specs = refresh_row_specs },
   }
+  -- The VRR buttons render only when the panel reports VRR
+  -- support (refresh_row); the grid line exists only then
+  -- too, so cursor and render stay in lockstep.
+  if common.state_str(KEY.vrr_supported) ~= "false" then
+    table.insert(lines, { key = "ln-vrr", specs = { "onVrr:off", "onVrr:on" } })
+  end
+  table.insert(lines, { key = "ln-scale", specs = { "onScale:1.25", "onScale:1.5", "onScale:1.75" } })
+  table.insert(lines, {
+    key = "ln-night",
+    specs = { "onNight:off", "onNight:on", "onNightTemp:3000", "onNightTemp:4000", "onNightTemp:5000" },
+  })
+  table.insert(lines, { key = "ln-overlay", specs = { "onOverlay:off", "onOverlay:fps", "onOverlay:full" } })
+  table.insert(lines, { key = "ln-fps", specs = { "onFps:0", "onFps:30", "onFps:40", "onFps:60", "onFps:120" } })
   -- Audio rows are dynamic: one button per live sink, the
   -- default sink's volume steppers, then one stepper pair per
-  -- running stream (same order audio_row renders them).
+  -- running stream (same order audio_row renders them). No
+  -- sinks -> the section renders a label only, no grid lines.
   local sink_specs = {}
   for _, s in ipairs(audio_sinks()) do
     table.insert(sink_specs, "onSink:" .. s.name)
   end
   if #sink_specs > 0 then
-    table.insert(grid, sink_specs)
-    table.insert(grid, { "onVolDown", "onVolUp" })
+    table.insert(lines, { key = "ln-audio-sinks", specs = sink_specs })
+    table.insert(lines, { key = "ln-audio-vol", specs = { "onVolDown", "onVolUp" } })
     for _, st in ipairs(audio_streams()) do
-      table.insert(grid, {
-        "onStreamVol:" .. st.id .. ":-5",
-        "onStreamVol:" .. st.id .. ":5",
+      table.insert(lines, {
+        key = "ln-audio-stream-" .. st.id,
+        specs = {
+          "onStreamVol:" .. st.id .. ":-5",
+          "onStreamVol:" .. st.id .. ":5",
+        },
       })
     end
   end
-  table.insert(grid, { "onWifi:on", "onWifi:off", "onOsk", "onLock" })
-  table.insert(grid, { "onResetInput", "onKeybinds", "onPergame", "onRecents", "onFirstRun" })
-  table.insert(grid, { "onUpdateCheck", "onUpdateReboot" })
-  table.insert(grid, { "onRollback" })
-  return grid
+  table.insert(lines, { key = "ln-sys1", specs = { "onWifi:on", "onWifi:off", "onNetworks", "onOsk", "onLock" } })
+  table.insert(lines, { key = "ln-sys2", specs = { "onResetInput", "onKeybinds", "onPergame", "onRecents", "onFirstRun" } })
+  table.insert(lines, { key = "ln-upd1", specs = { "onUpdateCheck", "onUpdateReboot" } })
+  table.insert(lines, { key = "ln-upd2", specs = { "onRollback" } })
+  return lines
 end
 
 local function header()
@@ -149,7 +170,7 @@ local function tdp_row()
   end
   return ui.column({ gap = 6, padding = 8 }, {
     ui.label({ text = label, color = "primary" }),
-    ui.row({ gap = 8 }, {
+    ui.row({ gap = 8, key = "ln-tdp" }, {
       btn("silent", "Silent"),
       btn("performance", "Performance"),
       btn("turbo", "Turbo"),
@@ -187,7 +208,7 @@ local function charge_row()
   end
   return ui.column({ gap = 6, padding = 8 }, {
     ui.label({ text = label, color = "primary" }),
-    ui.row({ gap = 8 }, {
+    ui.row({ gap = 8, key = "ln-charge" }, {
       btn("80"),
       btn("100"),
     }),
@@ -222,7 +243,7 @@ local function perf_row()
   end
   return ui.column({ gap = 6, padding = 8 }, {
     ui.label({ text = "Overlay (MangoHud titles)", color = "primary" }),
-    ui.row({ gap = 8 }, {
+    ui.row({ gap = 8, key = "ln-overlay" }, {
       obtn("off", "Off"),
       obtn("fps", "FPS"),
       obtn("full", "Full"),
@@ -231,7 +252,7 @@ local function perf_row()
       text = "FPS limit (MangoHud + gamescope-wrapper titles)",
       color = "primary",
     }),
-    ui.row({ gap = 8 }, {
+    ui.row({ gap = 8, key = "ln-fps" }, {
       fbtn("0", "Off"),
       fbtn("30", "30"),
       fbtn("40", "40"),
@@ -262,7 +283,7 @@ local function display_row()
       text = "Display scale" .. (cur ~= "" and (" (" .. cur .. ")") or ""),
       color = "primary",
     }),
-    ui.row({ gap = 8 }, {
+    ui.row({ gap = 8, key = "ln-scale" }, {
       btn("1.25"),
       btn("1.5"),
       btn("1.75"),
@@ -296,7 +317,7 @@ local function night_row()
       text = "Night mode" .. (on and temp ~= "" and (" (" .. temp .. "K)") or ""),
       color = "primary",
     }),
-    ui.row({ gap = 8 }, {
+    ui.row({ gap = 8, key = "ln-night" }, {
       btn("Off", "onNight:off", not on, function() onNight("off") end),
       btn("On", "onNight:on", on, function() onNight("on") end),
       btn("3000K", "onNightTemp:3000", temp == "3000", function() onNightTemp("3000") end),
@@ -339,14 +360,14 @@ local function refresh_row()
   end
   local lines = {
     ui.label({ text = "Refresh rate", color = "primary" }),
-    ui.row({ gap = 8 }, btns),
+    ui.row({ gap = 8, key = "ln-refresh" }, btns),
     ui.label({
       text = "VRR (FreeSync)" .. (vrr_ok == "false" and " — not supported on this panel" or ""),
       color = "primary",
     }),
   }
   if vrr_ok ~= "false" then
-    table.insert(lines, ui.row({ gap = 8 }, {
+    table.insert(lines, ui.row({ gap = 8, key = "ln-vrr" }, {
       vbtn("Off", "off", not vrr_on),
       vbtn("On", "on", vrr_on),
     }))
@@ -398,12 +419,12 @@ local function audio_row()
       onClick = function() onSink(s.name) end,
     }))
   end
-  table.insert(lines, ui.row({ gap = 8 }, pick))
+  table.insert(lines, ui.row({ gap = 8, key = "ln-audio-sinks" }, pick))
   table.insert(lines, ui.label({
     text = "Volume" .. (def_vol ~= "" and (" (" .. def_vol .. "%)") or ""),
     color = "primary",
   }))
-  table.insert(lines, ui.row({ gap = 8 }, {
+  table.insert(lines, ui.row({ gap = 8, key = "ln-audio-vol" }, {
     ui.button({
       text = "- 5%",
       variant = nav.is_current("onVolDown") and "primary" or "outline",
@@ -422,7 +443,7 @@ local function audio_row()
       text = nm .. (st.vol ~= "" and (" — " .. st.vol .. "%") or ""),
       color = "on_surface_variant", wrap = true, maxWidth = 460,
     }))
-    table.insert(lines, ui.row({ gap = 8 }, {
+    table.insert(lines, ui.row({ gap = 8, key = "ln-audio-stream-" .. st.id }, {
       ui.button({
         text = "- 5%",
         variant = nav.is_current("onStreamVol:" .. st.id .. ":-5") and "primary" or "outline",
@@ -448,13 +469,14 @@ local function system_row()
   end
   return ui.column({ gap = 6, padding = 8 }, {
     ui.label({ text = "System", color = "primary" }),
-    ui.row({ gap = 8 }, {
+    ui.row({ gap = 8, key = "ln-sys1" }, {
       btn("Wi-Fi on", "onWifi:on", function() onWifi("on") end),
       btn("Wi-Fi off", "onWifi:off", function() onWifi("off") end),
+      btn("Networks", "onNetworks", "onNetworks"),
       btn("Keyboard", "onOsk", "onOsk"),
       btn("Lock", "onLock", "onLock"),
     }),
-    ui.row({ gap = 8 }, {
+    ui.row({ gap = 8, key = "ln-sys2" }, {
       btn("Reset input config", "onResetInput", "onResetInput"),
       btn("Keybinds", "onKeybinds", "onKeybinds"),
       btn("Per-game", "onPergame", "onPergame"),
@@ -501,7 +523,7 @@ local function update_row()
       wrap = true,
       maxWidth = 460,
     }),
-    ui.row({ gap = 8 }, {
+    ui.row({ gap = 8, key = "ln-upd1" }, {
       btn("Check / download (Duo)", "onUpdateCheck", "onUpdateCheck"),
       btn("Restart to apply", "onUpdateReboot", "onUpdateReboot"),
     }),
@@ -511,7 +533,7 @@ local function update_row()
       wrap = true,
       maxWidth = 460,
     }),
-    ui.row({ gap = 8 }, {
+    ui.row({ gap = 8, key = "ln-upd2" }, {
       btn(rollback_armed and "Tap again to confirm rollback (Duo)" or "Roll back (Duo)",
         "onRollback", "onRollback"),
     }),
@@ -538,8 +560,24 @@ end
 local is_open = false
 
 function render()
-  nav.set_grid(quick_grid())
-  panel.render(ui.column({ gap = 10, padding = 12 }, {
+  local lines = quick_lines()
+  local grid = {}
+  for _, line in ipairs(lines) do
+    table.insert(grid, line.specs)
+  end
+  nav.set_grid(grid)
+  -- Scroll-follow (audit gap 8): the content is taller than
+  -- the panel, so it renders inside a ui.scroll and the
+  -- cursor line's row key is handed to revealKey on every
+  -- render; Noctalia scrolls that row into view by the
+  -- smallest distance that shows it whole. While the cursor
+  -- is inactive (pointer user) no reveal is requested and
+  -- the scroll offset is left alone.
+  local reveal = nil
+  if nav.active and lines[nav.line] ~= nil then
+    reveal = lines[nav.line].key
+  end
+  panel.render(ui.scroll({ gap = 10, padding = 12, revealKey = reveal }, {
     header(),
     tdp_row(),
     charge_row(),
@@ -558,11 +596,13 @@ function onOpen(_context)
   is_open = true
   rollback_armed = false
   nav.reset()
+  common.issue("panel_open", { panel = "quick", open = true })
   render()
 end
 
 function onClose()
   is_open = false
+  common.issue("panel_open", { panel = "quick", open = false })
 end
 
 function onTdp(profile)
@@ -650,6 +690,14 @@ function onWifi(which)
   common.issue("wifi", { on = which == "on" })
 end
 
+function onNetworks()
+  -- The pad-navigable network/Bluetooth picker (audit gap 9
+  -- route-around: Noctalia's control-center pages never take
+  -- pad focus, so the picker lives in this plugin). The
+  -- service opens it and closes this panel behind it.
+  common.issue("open_netpicker", {})
+end
+
 function onOsk()
   common.issue("osk", {})
 end
@@ -714,6 +762,7 @@ local click_handlers = {
   onPergame = onPergame,
   onRecents = onRecents,
   onWifi = onWifi,
+  onNetworks = onNetworks,
   onOsk = onOsk,
   onLock = onLock,
   onResetInput = onResetInput,

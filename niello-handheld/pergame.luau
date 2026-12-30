@@ -204,11 +204,13 @@ function onOpen(_context)
   is_open = true
   sel_idx = 1
   nav.reset()
+  common.issue("panel_open", { panel = "pergame", open = true })
   render()
 end
 
 function onClose()
   is_open = false
+  common.issue("panel_open", { panel = "pergame", open = false })
 end
 
 function onGamePrev()

@@ -158,11 +158,13 @@ function onOpen(_context)
   is_open = true
   step = 1
   nav.reset()
+  common.issue("panel_open", { panel = "firstrun", open = true })
   render()
 end
 
 function onClose()
   is_open = false
+  common.issue("panel_open", { panel = "firstrun", open = false })
 end
 
 function onNext()

@@ -676,12 +676,14 @@ function onOpen(_context)
   press_mode = false
   return_spec = nil
   nav.reset()
+  common.issue("panel_open", { panel = "keybinds", open = true })
   common.issue("binds_refresh", {})
   render()
 end
 
 function onClose()
   is_open = false
+  common.issue("panel_open", { panel = "keybinds", open = false })
 end
 
 function onPick(id)
