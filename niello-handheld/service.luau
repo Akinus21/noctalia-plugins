@@ -1128,7 +1128,7 @@ local function run_next()
       if req.panel == "keybinds" then poll_binds()
       elseif req.panel == "recents" then poll_library()
       elseif req.panel == "network" then poll_networks()
-      elseif req.panel == "profiles" then poll_profiles()
+      elseif req.panel == "profiles" then poll_profiles() poll_state()
       end
     end
     noctalia.runAsync({ "busctl", "--user", "call", "org.niello.Tongs",

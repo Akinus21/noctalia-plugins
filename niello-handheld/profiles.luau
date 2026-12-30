@@ -35,8 +35,17 @@ local KEY = common.KEY
 
 local nav = common.new_nav()
 
--- The app this panel acts on, snapshotted in onOpen.
+-- The app this panel acts on, snapshotted in onOpen from
+-- the service's polled focused_app. That poll can be one
+-- cycle stale at open (focus changed seconds before), so
+-- until the user's first interaction the snapshot follows
+-- fresh non-empty focused_app values (see the watch at the
+-- bottom); `acted` locks the target from the first pick
+-- or action on. Empty values never retarget: a panel
+-- holding the shell blanks the polled focus, and the last
+-- real app is the one this panel is for.
 local app_id = ""
+local acted = false
 -- The profile the action buttons act on (the list cursor's
 -- selection is separate: the cursor is navigation, this is
 -- the pick). Starts at the active profile.
@@ -260,6 +269,7 @@ local is_open = false
 
 function onOpen(_context)
   is_open = true
+  acted = false
   app_id = common.state_str(KEY.focused_app)
   chosen = common.state_str(KEY.profile)
   nav.reset()
@@ -277,29 +287,34 @@ function onClose()
 end
 
 function onPick(name)
+  acted = true
   chosen = name
   render()
 end
 
 function onSwitch()
+  acted = true
   if chosen ~= "" then
     common.issue("profile_switch", { profile = chosen })
   end
 end
 
 function onAssociate()
+  acted = true
   if app_id ~= "" and chosen ~= "" then
     common.issue("profile_associate", { app_id = app_id, profile = chosen })
   end
 end
 
 function onCreate()
+  acted = true
   if app_id ~= "" then
     common.issue("profile_create", { app_id = app_id, name = create_name() })
   end
 end
 
 function onUnassociate()
+  acted = true
   if app_id ~= "" then
     common.issue("profile_unassociate", { app_id = app_id })
   end
@@ -309,6 +324,7 @@ end
 -- switcher never edits bindings; it hands the editor the
 -- app it snapshotted and the chosen profile.
 function onEditor()
+  acted = true
   if app_id ~= "" then
     common.issue("open_editor", { app_id = app_id, profile = chosen })
   end
@@ -332,6 +348,23 @@ function onKey(chord, pressed)
   end
 end
 
+-- Snapshot correction: the onOpen snapshot comes from the
+-- service's 5 s poll and can name the previously focused
+-- app when focus changed just before opening (seen on
+-- device Dec 30, 2026: panel opened over Loupe naming
+-- Iron). The panel_open handling now also polls state, so
+-- a fresh value lands within about a second; adopt it
+-- until the first interaction locks the target. Empty
+-- values are ignored (a held panel blanks the poll).
+noctalia.state.watch(KEY.focused_app, function()
+  if is_open and not acted then
+    local v = common.state_str(KEY.focused_app)
+    if v ~= "" and v ~= app_id then
+      app_id = v
+      render()
+    end
+  end
+end)
 noctalia.state.watch(KEY.profiles, function()
   if is_open then render() end
 end)
