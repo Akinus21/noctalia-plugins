@@ -1,6 +1,6 @@
 id = "akinus/niello-handheld"
 name = "Niello Handheld"
-version = "0.3.21"
+version = "0.3.22"
 plugin_api = 33
 author = "akinus"
 license = "GPL-3.0-or-later"
@@ -84,6 +84,15 @@ id = "keybinds"
 entry = "keybinds.luau"
 width = 880
 height = 700
+placement = "floating"
+position = "center"
+capture_keys = ["left", "right", "up", "down", "return", "kp_enter"]
+
+[[panel]]
+id = "profiles"
+entry = "profiles.luau"
+width = 640
+height = 800
 placement = "floating"
 position = "center"
 capture_keys = ["left", "right", "up", "down", "return", "kp_enter"]

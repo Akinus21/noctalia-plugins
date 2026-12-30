@@ -530,6 +530,61 @@ local function poll_games()
 end
 
 -- ----------------------------------------------------------------
+-- Per-app pad profiles (proposal Dec 29, 2026, Phase 2)
+-- ----------------------------------------------------------------
+-- Rows from `tongs profiles list`: name <TAB> class <TAB>
+-- label <TAB> origin <TAB> internal, and from
+-- `tongs profiles associations`: app_id <TAB> profile <TAB>
+-- source (yours | shipped). Same cheap tab-split parsing as
+-- poll_games. The switcher panel merges these with the
+-- focused app and the live resolution from poll_state.
+
+local function poll_profiles()
+  noctalia.runAsync({ "tongs", "profiles", "list" }, function(result)
+    if result == nil or result.stdout == nil then
+      return
+    end
+    local rows = {}
+    for line in result.stdout:gmatch("[^\n]+") do
+      local f = {}
+      for field in line:gmatch("[^\t]+") do
+        table.insert(f, field)
+      end
+      if f[1] ~= nil then
+        table.insert(rows, {
+          name = f[1],
+          class = f[2] or "",
+          label = f[3] or f[1],
+          origin = f[4] or "",
+          internal = f[5] == "1",
+        })
+      end
+    end
+    noctalia.state.set(KEY.profiles, rows)
+  end)
+  noctalia.runAsync({ "tongs", "profiles", "associations" }, function(result)
+    if result == nil or result.stdout == nil then
+      return
+    end
+    local rows = {}
+    for line in result.stdout:gmatch("[^\n]+") do
+      local f = {}
+      for field in line:gmatch("[^\t]+") do
+        table.insert(f, field)
+      end
+      if f[1] ~= nil and f[2] ~= nil then
+        table.insert(rows, {
+          app_id = f[1],
+          profile = f[2],
+          yours = f[3] == "yours",
+        })
+      end
+    end
+    noctalia.state.set(KEY.profile_assocs, rows)
+  end)
+end
+
+-- ----------------------------------------------------------------
 -- Library / Recents (library home Option C, Dec 28, 2026)
 -- ----------------------------------------------------------------
 -- Rows from `tongs library list`: kind, id, name, last_played,
@@ -823,6 +878,86 @@ local function run_next()
         poll_state()
         run_next()
       end)
+  elseif kind == "profile_switch" and type(req.profile) == "string" then
+    -- "Switch now": the daemon holds the profile for the
+    -- currently focused app as a temporary override (dies
+    -- on the next focus change). The CLI verb goes through
+    -- the daemon's D-Bus method; the app scoping is the
+    -- daemon's, from its focused window.
+    noctalia.runAsync({ "tongs", "profiles", "switch-now", req.profile },
+      function(result)
+        busy = false
+        if result ~= nil and result.code ~= nil and result.code ~= 0 then
+          set_error(trim((result.stderr or "") .. " " .. (result.stdout or "")))
+        else
+          set_error("")
+          noctalia.state.set(KEY.profile_msg, trim(result and result.stdout or ""))
+        end
+        poll_state()
+        run_next()
+      end)
+  elseif kind == "profile_associate" and type(req.app_id) == "string"
+      and type(req.profile) == "string" then
+    -- "Use this profile for THIS app": the CLI writes the
+    -- association into his tongs.toml; the daemon applies
+    -- it to the focused window within a tick and to every
+    -- future focus of the app.
+    noctalia.runAsync({ "tongs", "profiles", "associate", req.app_id, req.profile },
+      function(result)
+        busy = false
+        if result ~= nil and result.code ~= nil and result.code ~= 0 then
+          set_error(trim((result.stderr or "") .. " " .. (result.stdout or "")))
+        else
+          set_error("")
+          noctalia.state.set(KEY.profile_msg, trim(result and result.stdout or ""))
+        end
+        poll_profiles()
+        poll_state()
+        run_next()
+      end)
+  elseif kind == "profile_unassociate" and type(req.app_id) == "string" then
+    -- "Stop using a profile for this app": removes HIS
+    -- association; the ladder falls through to the shipped
+    -- association, detection, or Generic.
+    noctalia.runAsync({ "tongs", "profiles", "unassociate", req.app_id },
+      function(result)
+        busy = false
+        if result ~= nil and result.code ~= nil and result.code ~= 0 then
+          set_error(trim((result.stderr or "") .. " " .. (result.stdout or "")))
+        else
+          set_error("")
+          noctalia.state.set(KEY.profile_msg, trim(result and result.stdout or ""))
+        end
+        poll_profiles()
+        poll_state()
+        run_next()
+      end)
+  elseif kind == "profile_create" and type(req.app_id) == "string"
+      and type(req.name) == "string" then
+    -- "Create a new profile for this app": the CLI copies
+    -- the profile the app currently resolves to, under the
+    -- panel-supplied name, and associates it immediately.
+    noctalia.runAsync({ "tongs", "profiles", "create-for-app", req.app_id,
+      "--name", req.name },
+      function(result)
+        busy = false
+        if result ~= nil and result.code ~= nil and result.code ~= 0 then
+          set_error(trim((result.stderr or "") .. " " .. (result.stdout or "")))
+        else
+          set_error("")
+          noctalia.state.set(KEY.profile_msg, trim(result and result.stdout or ""))
+        end
+        poll_profiles()
+        poll_state()
+        run_next()
+      end)
+  elseif kind == "profiles_refresh" then
+    poll_profiles()
+    busy = false
+    run_next()
+  elseif kind == "open_profiles" then
+    noctalia.runAsync({ "noctalia", "msg", "panel-toggle",
+      "akinus/niello-handheld:profiles" }, done)
   elseif kind == "open_pergame" then
     noctalia.runAsync({ "noctalia", "msg", "panel-toggle",
       "akinus/niello-handheld:pergame" }, done)
@@ -958,6 +1093,7 @@ local function run_next()
       if req.panel == "keybinds" then poll_binds()
       elseif req.panel == "recents" then poll_library()
       elseif req.panel == "network" then poll_networks()
+      elseif req.panel == "profiles" then poll_profiles()
       end
     end
     noctalia.runAsync({ "busctl", "--user", "call", "org.niello.Tongs",
@@ -1172,6 +1308,7 @@ poll_actions()
 poll_update()
 poll_storage()
 poll_games()
+poll_profiles()
 poll_library()
 poll_audio()
 poll_display()
@@ -1201,6 +1338,7 @@ local function loop()
       poll_update()
       poll_storage()
       poll_games()
+      poll_profiles()
       poll_library()
       poll_display()
       poll_night()
