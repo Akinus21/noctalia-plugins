@@ -20,6 +20,12 @@ M.KEY = {
   fan_rpm = "fan_rpm",         -- string: "cpu,gpu" fan RPM from tongs state, "" = unknown
   layer = "layer",             -- string: keys layer index "0".."4" (tongs state), "" = unknown
   layer_name = "layer_name",   -- string: keys layer display name (Base | Iron | Windows | System | More)
+  profile = "profile",         -- string: resolved pad profile name for the focused app (tongs state), "" = unknown
+  profile_label = "profile_label", -- string: resolved profile display label ("Generic Desktop", "Iron", ...)
+  profile_class = "profile_class", -- string: game | tuned | generic
+  profile_why = "profile_why", -- string: temporary | yours | shipped | detected | fallback (which ladder rung fired)
+  temp_override = "temp_override", -- string: profile held by a Switch-now override, "" = none
+  store_gen = "store_gen",     -- string: profile-store generation from the daemon; bumps when the store changes on disk
   binds = "binds",             -- table: keybind rows built by the service (spec 8.7)
   bind_actions = "bind_actions", -- table: action catalogue rows from `tongs binds actions` (spec 8.7.1)
   bind_sel = "bind_sel",       -- string: control id selected in the keybind surface

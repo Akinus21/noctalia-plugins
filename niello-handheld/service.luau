@@ -104,6 +104,19 @@ local function poll_state()
     -- seconds after the buttons already changed meaning.
     if kv.layer ~= nil then noctalia.state.set(KEY.layer, kv.layer) end
     if kv.layer_name ~= nil then noctalia.state.set(KEY.layer_name, kv.layer_name) end
+    -- Per-app profile resolution (proposal Dec 29, 2026):
+    -- the profile in force for the focused app, its label,
+    -- and which ladder rung fired. Feeds the bar indicator
+    -- (status.luau) and the profile switcher panel. Like the
+    -- layer, the change TOAST is the daemon's (it fires at
+    -- the moment of the focus change, debounced there); this
+    -- poll owns only the persistent state.
+    if kv.profile ~= nil then noctalia.state.set(KEY.profile, kv.profile) end
+    if kv.profile_label ~= nil then noctalia.state.set(KEY.profile_label, kv.profile_label) end
+    if kv.profile_class ~= nil then noctalia.state.set(KEY.profile_class, kv.profile_class) end
+    if kv.profile_why ~= nil then noctalia.state.set(KEY.profile_why, kv.profile_why) end
+    if kv.temp_override ~= nil then noctalia.state.set(KEY.temp_override, kv.temp_override) end
+    if kv.store_gen ~= nil then noctalia.state.set(KEY.store_gen, kv.store_gen) end
     if osd_pending_profile ~= nil then
       osd_pending_polls = osd_pending_polls + 1
       if kv.tdp_profile == osd_pending_profile then
@@ -645,11 +658,12 @@ end
 -- python/Gio helper (the AUDIO_POLL_CMD pattern — a script
 -- reduced to tab rows). No interactive tools are shelled:
 -- nmcli/bluetoothctl are not used for this surface at all.
--- The helper runs as /usr/bin/python3 with the script as a
--- single -c argv (no shell quoting anywhere; SSIDs and
--- addresses travel as separate argv entries), and it pins
--- DBUS_SYSTEM_BUS_ADDRESS itself because an interpreter from
--- Homebrew resolves the system bus into its own prefix.
+-- The helper runs as /usr/bin/python3 from a file the
+-- service writes at startup (see NET_HELPER below); SSIDs
+-- and addresses travel as separate argv entries, and it
+-- pins DBUS_SYSTEM_BUS_ADDRESS itself because an
+-- interpreter from Homebrew resolves the system bus into
+-- its own prefix.
 -- Pairing: the helper calls Device1.Pair, which BlueZ routes
 -- to whatever agent is registered (Noctalia registers one
 -- for its control centre); when no agent answers, BlueZ's
@@ -876,9 +890,36 @@ try:
 except Exception as e:
     print("err\t" + errmsg(e))]]
 
+-- The helper is written to disk at service start and run by
+-- path. Passing the whole script as one -c argv to runAsync
+-- silently produced no output on device (0.3.18/0.3.19: the
+-- panel showed every radio off and no devices, while the
+-- same script run from a file printed full rows); every
+-- other poll in this service runs a short command, and the
+-- small-argv form is the one that works here. The write is
+-- a quoted heredoc, so the script body needs no escaping.
+local NET_HELPER = os.getenv("HOME")
+  .. "/.local/state/niello-handheld/net_helper.py"
+local net_helper_written = false
+local function write_net_helper(done)
+  local cmd = "mkdir -p \"$HOME/.local/state/niello-handheld\""
+    .. " && cat > \"$HOME/.local/state/niello-handheld/net_helper.py\""
+    .. " <<'NETPY_EOF'\n" .. NET_PY .. "\nNETPY_EOF"
+  noctalia.runAsync({ "sh", "-c", cmd }, function(result)
+    net_helper_written = result ~= nil
+      and (result.code == nil or result.code == 0)
+    if done then done() end
+  end)
+end
+
 local function poll_networks()
-  noctalia.runAsync({ "/usr/bin/python3", "-c", NET_PY, "poll" }, function(result)
-    if result == nil or result.stdout == nil then
+  if not net_helper_written then
+    write_net_helper(function() poll_networks() end)
+    return
+  end
+  noctalia.runAsync({ "/usr/bin/python3", NET_HELPER, "poll" }, function(result)
+    if result == nil or result.stdout == nil or result.stdout == "" then
+      set_error("network poll returned nothing (helper failed)")
       return
     end
     local networks = {}
@@ -1315,7 +1356,7 @@ end
 -- over the serial queue (see the forward declaration in the
 -- network section above).
 net_action = function(mode, arg)
-  local argv = { "/usr/bin/python3", "-c", NET_PY, mode }
+  local argv = { "/usr/bin/python3", NET_HELPER, mode }
   if arg ~= nil then
     table.insert(argv, arg)
   end
@@ -1362,7 +1403,7 @@ poll_display()
 poll_night()
 poll_wifi()
 poll_firstrun()
-poll_networks()
+write_net_helper(function() poll_networks() end)
 -- Panel focus state starts cleared on every service start
 -- (audit gap 11): if the service restarted while a panel
 -- was open, Tongs must not keep holding the panel profile.
