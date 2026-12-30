@@ -898,8 +898,8 @@ except Exception as e:
 -- other poll in this service runs a short command, and the
 -- small-argv form is the one that works here. The write is
 -- a quoted heredoc, so the script body needs no escaping.
-local NET_HELPER = os.getenv("HOME")
-  .. "/.local/state/niello-handheld/net_helper.py"
+local NET_HELPER_CMD = "/usr/bin/python3"
+  .. " \"$HOME/.local/state/niello-handheld/net_helper.py\""
 local net_helper_written = false
 local function write_net_helper(done)
   local cmd = "mkdir -p \"$HOME/.local/state/niello-handheld\""
@@ -911,13 +911,20 @@ local function write_net_helper(done)
     if done then done() end
   end)
 end
+-- Single-quote a value for an sh -c command string (the
+-- service's other polls all run through sh -c). Used for
+-- the SSID argument; MAC addresses are pattern-pinned by
+-- the caller before they get here.
+local function shell_quote(s)
+  return "'" .. (s:gsub("'", "'\\''")) .. "'"
+end
 
 local function poll_networks()
   if not net_helper_written then
     write_net_helper(function() poll_networks() end)
     return
   end
-  noctalia.runAsync({ "/usr/bin/python3", NET_HELPER, "poll" }, function(result)
+  noctalia.runAsync({ "sh", "-c", NET_HELPER_CMD .. " poll" }, function(result)
     if result == nil or result.stdout == nil or result.stdout == "" then
       set_error("network poll returned nothing (helper failed)")
       return
@@ -1356,11 +1363,15 @@ end
 -- over the serial queue (see the forward declaration in the
 -- network section above).
 net_action = function(mode, arg)
-  local argv = { "/usr/bin/python3", NET_HELPER, mode }
-  if arg ~= nil then
-    table.insert(argv, arg)
+  if not net_helper_written then
+    write_net_helper(function() net_action(mode, arg) end)
+    return
   end
-  noctalia.runAsync(argv, function(result)
+  local cmd = NET_HELPER_CMD .. " " .. mode
+  if arg ~= nil then
+    cmd = cmd .. " " .. shell_quote(arg)
+  end
+  noctalia.runAsync({ "sh", "-c", cmd }, function(result)
     busy = false
     local out = trim(result and result.stdout or "")
     local msg = out:match("^ok\t(.*)$") or out:match("^err\t(.*)$")
