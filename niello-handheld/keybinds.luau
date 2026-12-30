@@ -676,8 +676,8 @@ function onOpen(_context)
   press_mode = false
   return_spec = nil
   nav.reset()
-  common.issue("panel_open", { panel = "keybinds", open = true })
   common.issue("binds_refresh", {})
+  common.issue("panel_open", { panel = "keybinds", open = true })
   render()
 end
 

@@ -1134,6 +1134,16 @@ local function run_next()
     -- state on the wrong one. Startup asserts the cleared
     -- state once (below), so a service restart cannot leave
     -- a stale panel held either.
+    -- The panel's own open-time refresh request is issued
+    -- just before panel_open, and the single-slot request
+    -- state keeps only the last write, so the refresh runs
+    -- here instead of relying on that lost request.
+    if req.open then
+      if req.panel == "keybinds" then poll_binds()
+      elseif req.panel == "recents" then poll_library()
+      elseif req.panel == "network" then poll_networks()
+      end
+    end
     noctalia.runAsync({ "busctl", "--user", "call", "org.niello.Tongs",
       "/org/niello/Tongs", "org.niello.Tongs", "SetPanelOpen", "sb",
       req.panel, req.open and "true" or "false" }, done)

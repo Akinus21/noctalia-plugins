@@ -286,8 +286,8 @@ function onOpen(_context)
   is_open = true
   armed_ssid = nil
   nav.reset()
-  common.issue("panel_open", { panel = "network", open = true })
   common.issue("net_refresh", {})
+  common.issue("panel_open", { panel = "network", open = true })
   render()
 end
 

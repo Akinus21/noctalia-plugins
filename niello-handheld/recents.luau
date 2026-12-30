@@ -173,8 +173,8 @@ function onOpen(_context)
   nav.reset()
   -- Fresh data for every open; the service also polls the
   -- library on its 60 s cadence.
-  common.issue("panel_open", { panel = "recents", open = true })
   common.issue("library_refresh", {})
+  common.issue("panel_open", { panel = "recents", open = true })
   render()
 end
 
