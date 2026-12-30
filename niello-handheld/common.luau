@@ -65,6 +65,9 @@ M.KEY = {
   bt_devices = "bt_devices",   -- table: { addr, name, connected, paired } rows from the service's BlueZ D-Bus poll (network picker)
   bt_on = "bt_on",             -- string: "true" | "false" (BlueZ adapter Powered), "" = unknown
   net_msg = "net_msg",         -- string: last network/Bluetooth action result for the picker panel
+  profiles = "profiles",       -- table: profile rows from `tongs profiles list` (switcher panel): name, class, label, origin, internal
+  profile_assocs = "profile_assocs", -- table: association rows from `tongs profiles associations`: app_id, profile, yours
+  profile_msg = "profile_msg", -- string: last profile action result for the switcher panel
 }
 
 function M.issue(kind, extra)

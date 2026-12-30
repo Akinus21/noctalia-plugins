@@ -658,10 +658,11 @@ end
 -- python/Gio helper (the AUDIO_POLL_CMD pattern — a script
 -- reduced to tab rows). No interactive tools are shelled:
 -- nmcli/bluetoothctl are not used for this surface at all.
--- The helper runs as /usr/bin/python3 from a file the
--- service writes at startup (see NET_HELPER below); SSIDs
--- and addresses travel as separate argv entries, and it
--- pins DBUS_SYSTEM_BUS_ADDRESS itself because an
+-- The helper is net_helper.py, shipped in this plugin's
+-- directory and run by /usr/bin/python3 from its
+-- materialized path; SSIDs and addresses travel as
+-- separate argv entries, and it pins
+-- DBUS_SYSTEM_BUS_ADDRESS itself because an
 -- interpreter from Homebrew resolves the system bus into
 -- its own prefix.
 -- Pairing: the helper calls Device1.Pair, which BlueZ routes
@@ -669,248 +670,19 @@ end
 -- for its control centre); when no agent answers, BlueZ's
 -- error is surfaced verbatim on the panel — this surface
 -- does not run its own PIN agent.
-local NET_PY = [[import os, sys
-# The system-bus address is set explicitly: this interpreter
-# may be Homebrew's, whose GLib defaults the system bus path
-# to its own prefix and fails to connect (found on device
-# Dec 29, 2026). /usr/bin/python3 is what the service runs.
-os.environ.setdefault("DBUS_SYSTEM_BUS_ADDRESS",
-                      "unix:path=/run/dbus/system_bus_socket")
-import gi
-gi.require_version("Gio", "2.0")
-from gi.repository import Gio, GLib
 
-NM = "org.freedesktop.NetworkManager"
-NM_PATH = "/org/freedesktop/NetworkManager"
-bus = Gio.bus_get_sync(Gio.BusType.SYSTEM, None)
-
-def call(name, path, iface, method, params=None, timeout=15000):
-    return bus.call_sync(name, path, iface, method, params, None,
-                         Gio.DBusCallFlags.NONE, timeout, None)
-
-def getall(name, path, iface):
-    v = call(name, path, "org.freedesktop.DBus.Properties", "GetAll",
-             GLib.Variant("(s)", (iface,)))
-    return v.unpack()[0]
-
-def clean(s):
-    return str(s).replace("\t", " ").replace("\n", " ").strip()
-
-def errmsg(e):
-    # GLib.Error strings arrive as "g-io-error-quark:
-    # GDBus.Error:org.bluez.Error.Failed: br-connection-page-
-    # timeout (36)"; keep the part a human can act on.
-    msg = str(e)
-    if "GDBus.Error:" in msg:
-        msg = msg.split("GDBus.Error:", 1)[1].strip()
-    return clean(msg)
-
-def wifi_devices():
-    out = []
-    devs = call(NM, NM_PATH, NM, "GetDevices").unpack()[0]
-    for dp in devs:
-        try:
-            dprops = getall(NM, dp, "org.freedesktop.NetworkManager.Device")
-        except Exception:
-            continue
-        if dprops.get("DeviceType") == 2:
-            out.append(dp)
-    return out
-
-def saved_wifi():
-    # ssid -> connection path
-    out = {}
-    try:
-        conns = call(NM, NM_PATH + "/Settings",
-                     "org.freedesktop.NetworkManager.Settings",
-                     "ListConnections").unpack()[0]
-    except Exception:
-        return out
-    for cp in conns:
-        try:
-            st = call(NM, cp, "org.freedesktop.NetworkManager.Settings.Connection",
-                      "GetSettings").unpack()[0]
-        except Exception:
-            continue
-        w = st.get("802-11-wireless")
-        if w and "ssid" in w:
-            out[bytes(w["ssid"]).decode("utf-8", "replace")] = cp
-    return out
-
-def scan_aps():
-    # ssid -> [signal, security, active, ap_path, dev_path]
-    best = {}
-    for dp in wifi_devices():
-        wprops = getall(NM, dp, "org.freedesktop.NetworkManager.Device.Wireless")
-        active_ap = wprops.get("ActiveAccessPoint")
-        for app in wprops.get("AccessPoints", []):
-            ap = getall(NM, app, "org.freedesktop.NetworkManager.AccessPoint")
-            ssid = bytes(ap.get("Ssid", b"")).decode("utf-8", "replace")
-            if not ssid:
-                continue
-            sig = int(ap.get("Strength", 0))
-            flags = int(ap.get("Flags", 0))
-            wpa = int(ap.get("WpaFlags", 0))
-            rsn = int(ap.get("RsnFlags", 0))
-            sec = "WPA" if (wpa or rsn) else ("WEP" if (flags & 1) else "Open")
-            act = 1 if app == active_ap else 0
-            cur = best.get(ssid)
-            if cur is None:
-                best[ssid] = [sig, sec, act, app, dp]
-            else:
-                if sig > cur[0]:
-                    cur[0] = sig
-                    cur[1] = sec
-                    cur[3] = app
-                    cur[4] = dp
-                if act:
-                    cur[2] = 1
-    return best
-
-def bluez_objects():
-    om = Gio.DBusObjectManagerClient.new_for_bus_sync(
-        Gio.BusType.SYSTEM, Gio.DBusObjectManagerClientFlags.NONE,
-        "org.bluez", "/", None, None, None)
-    return om.get_objects()
-
-def poll():
-    try:
-        nmprops = getall(NM, NM_PATH, NM)
-        print("wifion\t" + ("1" if nmprops.get("WirelessEnabled") else "0"))
-        known = saved_wifi()
-        best = scan_aps()
-        rows = sorted(best.items(), key=lambda kv: (-kv[1][2], -kv[1][0]))
-        for ssid, (sig, sec, act, _ap, _dp) in rows:
-            print("net\t%s\t%d\t%s\t%d\t%d" % (
-                clean(ssid), sig, sec, act, 1 if ssid in known else 0))
-    except Exception as e:
-        print("err\tWi-Fi: " + errmsg(e))
-    try:
-        devs = []
-        for obj in bluez_objects():
-            ad = obj.get_interface("org.bluez.Adapter1")
-            if ad is not None:
-                v = ad.get_cached_property("Powered")
-                print("bton\t" + ("1" if (v is not None and v.unpack()) else "0"))
-            dv = obj.get_interface("org.bluez.Device1")
-            if dv is not None:
-                def gp(n, d=None):
-                    v = dv.get_cached_property(n)
-                    return v.unpack() if v is not None else d
-                devs.append((gp("Address", ""), gp("Name") or gp("Alias")
-                             or gp("Address", ""), 1 if gp("Connected") else 0,
-                             1 if gp("Paired") else 0))
-        devs.sort(key=lambda d: (-d[2], -d[3], str(d[1]).lower()))
-        for addr, name, conn, pair in devs:
-            print("dev\t%s\t%s\t%d\t%d" % (addr, clean(name), conn, pair))
-    except Exception as e:
-        print("err\tBluetooth: " + errmsg(e))
-
-def wifi_connect(ssid):
-    known = saved_wifi()
-    best = scan_aps()
-    ent = best.get(ssid)
-    if ent is None:
-        print("err\t%s is not in range" % clean(ssid))
-        return
-    _sig, sec, _act, app, dp = ent
-    if ssid in known:
-        call(NM, NM_PATH, NM, "ActivateConnection",
-             GLib.Variant("(ooo)", (known[ssid], dp, app)), timeout=30000)
-        print("ok\tConnecting to %s" % clean(ssid))
-    elif sec == "Open":
-        settings = {
-            "connection": {
-                "id": GLib.Variant("s", ssid),
-                "type": GLib.Variant("s", "802-11-wireless"),
-                "autoconnect": GLib.Variant("b", True),
-            },
-            "802-11-wireless": {
-                "ssid": GLib.Variant("ay", ssid.encode()),
-                "mode": GLib.Variant("s", "infrastructure"),
-            },
-            "ipv4": {"method": GLib.Variant("s", "auto")},
-            "ipv6": {"method": GLib.Variant("s", "auto")},
-        }
-        call(NM, NM_PATH, NM, "AddAndActivateConnection",
-             GLib.Variant("(a{sa{sv}}oo)", (settings, dp, app)), timeout=30000)
-        print("ok\tConnecting to %s" % clean(ssid))
-    else:
-        print("err\tNo saved connection for %s. A secured network needs its "
-              "password saved first (desktop or Noctalia control centre); "
-              "this picker connects saved networks." % clean(ssid))
-
-def wifi_disconnect():
-    nmprops = getall(NM, NM_PATH, NM)
-    done = False
-    for acp in nmprops.get("ActiveConnections", []):
-        aprops = getall(NM, acp, "org.freedesktop.NetworkManager.Connection.Active")
-        if aprops.get("Type") == "802-11-wireless":
-            call(NM, NM_PATH, NM, "DeactivateConnection",
-                 GLib.Variant("(o)", (acp,)))
-            done = True
-    print("ok\tWi-Fi disconnected" if done else "err\tWi-Fi is not connected")
-
-def bt_action(mode, addr):
-    target = None
-    for obj in bluez_objects():
-        dv = obj.get_interface("org.bluez.Device1")
-        if dv is None:
-            continue
-        v = dv.get_cached_property("Address")
-        if v is not None and v.unpack().lower() == addr.lower():
-            target = obj.get_object_path()
-            break
-    if target is None:
-        print("err\tDevice %s not found" % clean(addr))
-        return
-    method = {"bt-connect": "Connect", "bt-disconnect": "Disconnect",
-              "bt-pair": "Pair"}[mode]
-    timeout = 60000 if method in ("Connect", "Pair") else 15000
-    try:
-        call("org.bluez", target, "org.bluez.Device1", method, None,
-             timeout=timeout)
-        print("ok\t%s %s" % (method, clean(addr)))
-    except Exception as e:
-        print("err\t%s failed: %s" % (method, errmsg(e)))
-
-mode = sys.argv[1] if len(sys.argv) > 1 else "poll"
-arg = sys.argv[2] if len(sys.argv) > 2 else ""
-try:
-    if mode == "poll":
-        poll()
-    elif mode == "wifi-connect":
-        wifi_connect(arg)
-    elif mode == "wifi-disconnect":
-        wifi_disconnect()
-    elif mode in ("bt-connect", "bt-disconnect", "bt-pair"):
-        bt_action(mode, arg)
-    else:
-        print("err\tunknown mode " + clean(mode))
-except Exception as e:
-    print("err\t" + errmsg(e))]]
-
--- The helper is written to disk at service start and run by
--- path. Passing the whole script as one -c argv to runAsync
--- silently produced no output on device (0.3.18/0.3.19: the
--- panel showed every radio off and no devices, while the
--- same script run from a file printed full rows); every
--- other poll in this service runs a short command, and the
--- small-argv form is the one that works here. The write is
--- a quoted heredoc, so the script body needs no escaping.
+-- The helper ships as a file in the plugin directory
+-- (net_helper.py) and runs from its materialized path.
+-- Two earlier shapes silently produced no output on
+-- device: the whole script as one -c argv to runAsync
+-- (0.3.18/0.3.19), and an 8.5 KB heredoc write command
+-- issued through runAsync at service start (0.3.20) —
+-- while the same script run from a file printed full
+-- rows every time. A short command naming a real file is
+-- the shape that works here.
 local NET_HELPER_CMD = "/usr/bin/python3"
-  .. " \"$HOME/.local/state/niello-handheld/net_helper.py\""
-local net_helper_written = false
-local function write_net_helper(done)
-  local cmd = "mkdir -p \"$HOME/.local/state/niello-handheld\""
-    .. " && cat > \"$HOME/.local/state/niello-handheld/net_helper.py\""
-    .. " <<'NETPY_EOF'\n" .. NET_PY .. "\nNETPY_EOF"
-  noctalia.runAsync({ "sh", "-c", cmd }, function(result)
-    net_helper_written = result ~= nil
-      and (result.code == nil or result.code == 0)
-    if done then done() end
-  end)
-end
+  .. " \"$HOME/.local/state/noctalia/plugins/materialized"
+  .. "/Akinus/niello-handheld/net_helper.py\""
 -- Single-quote a value for an sh -c command string (the
 -- service's other polls all run through sh -c). Used for
 -- the SSID argument; MAC addresses are pattern-pinned by
@@ -920,10 +692,6 @@ local function shell_quote(s)
 end
 
 local function poll_networks()
-  if not net_helper_written then
-    write_net_helper(function() poll_networks() end)
-    return
-  end
   noctalia.runAsync({ "sh", "-c", NET_HELPER_CMD .. " poll" }, function(result)
     if result == nil or result.stdout == nil or result.stdout == "" then
       set_error("network poll returned nothing (helper failed)")
@@ -1363,10 +1131,6 @@ end
 -- over the serial queue (see the forward declaration in the
 -- network section above).
 net_action = function(mode, arg)
-  if not net_helper_written then
-    write_net_helper(function() net_action(mode, arg) end)
-    return
-  end
   local cmd = NET_HELPER_CMD .. " " .. mode
   if arg ~= nil then
     cmd = cmd .. " " .. shell_quote(arg)
@@ -1414,7 +1178,7 @@ poll_display()
 poll_night()
 poll_wifi()
 poll_firstrun()
-write_net_helper(function() poll_networks() end)
+poll_networks()
 -- Panel focus state starts cleared on every service start
 -- (audit gap 11): if the service restarted while a panel
 -- was open, Tongs must not keep holding the panel profile.
