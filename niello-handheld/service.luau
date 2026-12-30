@@ -1035,11 +1035,46 @@ local function run_next()
   elseif kind == "osk" then
     noctalia.runAsync({ "busctl", "--user", "call", "org.niello.Tongs",
       "/org/niello/Tongs", "org.niello.Tongs", "ToggleOsk" }, done)
+  elseif kind == "open_editor" then
+    -- Deep link into the Billet editor (proposal 5.1/6,
+    -- decision 8): the switcher passes the app it
+    -- snapshotted at open and the chosen profile; Billet
+    -- opens armed on both. Launched detached through
+    -- systemd-run: Billet is a long-lived GUI app, and
+    -- runAsync's completion drives this queue, so the
+    -- launch itself must return at once.
+    local argv = { "systemd-run", "--user", "--collect",
+      "/home/linuxbrew/.linuxbrew/bin/billet" }
+    if type(req.app_id) == "string" and req.app_id ~= "" then
+      argv[#argv + 1] = "--app"
+      argv[#argv + 1] = req.app_id
+    end
+    if type(req.profile) == "string" and req.profile ~= "" then
+      argv[#argv + 1] = "--profile"
+      argv[#argv + 1] = req.profile
+    end
+    noctalia.runAsync(argv, done)
   elseif kind == "open_keybinds" then
-    -- From the quick settings panel (spec 8.7): open the keybind
-    -- surface and close quick settings behind it.
-    noctalia.runAsync({ "noctalia", "msg", "panel-toggle",
-      "akinus/niello-handheld:keybinds" }, done)
+    -- Decision 8 (proposal 6): the keybinds panel entry is
+    -- retired into the Billet editor. This entry deep-links
+    -- the editor at the focused app and its resolved
+    -- profile, and closes quick settings behind it. While
+    -- a panel holds the shell the state can read empty /
+    -- niello-panel; those values are dropped and Billet
+    -- opens on its profile list instead.
+    local argv = { "systemd-run", "--user", "--collect",
+      "/home/linuxbrew/.linuxbrew/bin/billet" }
+    local app = common.state_str(KEY.focused_app)
+    local prof = common.state_str(KEY.profile)
+    if app ~= "" then
+      argv[#argv + 1] = "--app"
+      argv[#argv + 1] = app
+    end
+    if prof ~= "" and prof ~= "niello-panel" then
+      argv[#argv + 1] = "--profile"
+      argv[#argv + 1] = prof
+    end
+    noctalia.runAsync(argv, done)
     noctalia.runAsync({ "noctalia", "msg", "panel-toggle",
       "akinus/niello-handheld:quick" }, function() end)
   elseif kind == "open_netpicker" then

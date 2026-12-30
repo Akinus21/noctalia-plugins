@@ -140,6 +140,7 @@ local function grid_for(rows, has_assoc)
   if has_assoc then
     table.insert(grid, { "onUnassociate" })
   end
+  table.insert(grid, { "onEditor" })
   return grid
 end
 
@@ -241,6 +242,8 @@ function render()
         table.insert(lines, action_btn("onUnassociate", "Stop using a profile for this app",
           function() onUnassociate() end))
       end
+      table.insert(lines, action_btn("onEditor", "Open in Editor (Billet)",
+        function() onEditor() end))
     end
   end
   local msg = common.state_str(KEY.profile_msg)
@@ -302,12 +305,22 @@ function onUnassociate()
   end
 end
 
+-- Deep link into the Billet editor (proposal 5.1/6): the
+-- switcher never edits bindings; it hands the editor the
+-- app it snapshotted and the chosen profile.
+function onEditor()
+  if app_id ~= "" then
+    common.issue("open_editor", { app_id = app_id, profile = chosen })
+  end
+end
+
 local click_handlers = {
   onPick = onPick,
   onSwitch = onSwitch,
   onAssociate = onAssociate,
   onCreate = onCreate,
   onUnassociate = onUnassociate,
+  onEditor = onEditor,
 }
 
 function onKey(chord, pressed)
