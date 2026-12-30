@@ -35,17 +35,30 @@ local KEY = common.KEY
 
 local nav = common.new_nav()
 
--- The app this panel acts on, snapshotted in onOpen from
--- the service's polled focused_app. That poll can be one
--- cycle stale at open (focus changed seconds before), so
--- until the user's first interaction the snapshot follows
--- fresh non-empty focused_app values (see the watch at the
--- bottom); `acted` locks the target from the first pick
--- or action on. Empty values never retarget: a panel
--- holding the shell blanks the polled focus, and the last
--- real app is the one this panel is for.
+-- The app this panel acts on. The source of truth is the
+-- daemon's RESOLVED app (KEY.resolved_app): the app the
+-- current profile resolution belongs to. It survives this
+-- panel holding the shell — the live focused_app reads
+-- empty the whole time a panel is open, and the pre-open
+-- polled value can be one cycle stale (both seen on
+-- device Dec 30, 2026: a panel over Loupe rendering "No
+-- app is focused", and one naming Iron from seconds
+-- before). focused_app is only the fallback for an old
+-- daemon that does not report resolved_app. The snapshot
+-- is taken in onOpen and, until the user's first
+-- interaction (`acted`), follows fresher values (see the
+-- watches at the bottom) so the panel_open state poll can
+-- still correct a just-changed focus.
 local app_id = ""
 local acted = false
+
+-- The panel's current best target app: the resolved app
+-- when the daemon reports one, else the polled focus.
+local function target_app()
+  local r = common.state_str(KEY.resolved_app)
+  if r ~= "" then return r end
+  return common.state_str(KEY.focused_app)
+end
 -- The profile the action buttons act on (the list cursor's
 -- selection is separate: the cursor is navigation, this is
 -- the pick). Starts at the active profile.
@@ -270,7 +283,7 @@ local is_open = false
 function onOpen(_context)
   is_open = true
   acted = false
-  app_id = common.state_str(KEY.focused_app)
+  app_id = target_app()
   chosen = common.state_str(KEY.profile)
   nav.reset()
   -- panel_open is the LAST request issued on open (the
@@ -348,23 +361,22 @@ function onKey(chord, pressed)
   end
 end
 
--- Snapshot correction: the onOpen snapshot comes from the
--- service's 5 s poll and can name the previously focused
--- app when focus changed just before opening (seen on
--- device Dec 30, 2026: panel opened over Loupe naming
--- Iron). The panel_open handling now also polls state, so
--- a fresh value lands within about a second; adopt it
--- until the first interaction locks the target. Empty
--- values are ignored (a held panel blanks the poll).
-noctalia.state.watch(KEY.focused_app, function()
+-- Snapshot correction: adopt a fresher target until the
+-- first interaction locks it. The panel_open handling
+-- polls state as the panel opens, so a just-changed focus
+-- lands within about a second; the resolved app (which a
+-- held panel cannot blank) is the value that matters.
+local function adopt_target()
   if is_open and not acted then
-    local v = common.state_str(KEY.focused_app)
+    local v = target_app()
     if v ~= "" and v ~= app_id then
       app_id = v
       render()
     end
   end
-end)
+end
+noctalia.state.watch(KEY.resolved_app, adopt_target)
+noctalia.state.watch(KEY.focused_app, adopt_target)
 noctalia.state.watch(KEY.profiles, function()
   if is_open then render() end
 end)
