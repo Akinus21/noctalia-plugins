@@ -133,11 +133,115 @@ local function run_ensure(done)
   end)
 end
 
--- A swap exchanges the logical positions of two outputs: two applies,
--- run back to back as one job. job.a / job.b are stable identities;
--- the outputs JSON is keyed by connector, so resolve through the
--- identity map first. The applies themselves carry the identities —
--- the helper resolves them to current connectors.
+-- ---------------------------------------------------------------------------
+-- Staged multi-output moves (layout jobs and swaps)
+--
+-- niri never lets two outputs overlap: a `position set` into an
+-- occupied spot makes niri reposition outputs to resolve the
+-- overlap, so the caller does not choose the resulting layout.
+-- Multi-output changes therefore go in two phases. Phase 1 parks
+-- every output that has to move past the right edge of the whole
+-- layout (current and target geometry included), in empty space.
+-- Phase 2 places each parked output at its target; every target
+-- slot is empty by then — its occupant is parked, or the output
+-- already sitting there is its owner — so the requested position
+-- is the position niri settles on, for every output. The chain
+-- stops at the first failed leg (the error state names it) rather
+-- than placing the rest around a display that would not move.
+-- ---------------------------------------------------------------------------
+
+local function run_moves(moves, note, done)
+  local raw = noctalia.state.get(KEY.outputs_json)
+  local outputs = nil
+  if type(raw) == "string" and raw ~= "" then
+    outputs = noctalia.json.decode(raw)
+  end
+  if outputs == nil then
+    set_error("moves need a current outputs reading")
+    set_status("Apply failed.")
+    done()
+    return
+  end
+  local _, _, conn_of = common.sorted_ids(outputs)
+
+  local legs = {}
+  local stage_edge = 0
+  for _, m in ipairs(moves) do
+    local conn = conn_of[m.id]
+    local out = conn ~= nil and outputs[conn] or nil
+    if out == nil or out.logical == nil then
+      set_error("output " .. tostring(m.id) .. " is not enabled")
+      set_status("Apply failed.")
+      done()
+      return
+    end
+    table.insert(legs, {
+      id = m.id,
+      x = m.x,
+      y = m.y,
+      w = out.logical.width,
+      cx = out.logical.x,
+      cy = out.logical.y,
+    })
+    stage_edge = math.max(stage_edge, out.logical.x + out.logical.width, m.x + out.logical.width)
+  end
+  -- Outputs that stay put bound the staging area too.
+  for _, out in pairs(outputs) do
+    if out.logical ~= nil then
+      stage_edge = math.max(stage_edge, out.logical.x + out.logical.width)
+    end
+  end
+
+  local todo = {}
+  for _, leg in ipairs(legs) do
+    if leg.x ~= leg.cx or leg.y ~= leg.cy then
+      table.insert(todo, leg)
+    end
+  end
+  if #todo == 0 then
+    set_status(note .. ".")
+    done()
+    return
+  end
+
+  local stage_x = stage_edge + 64
+  for _, leg in ipairs(todo) do
+    leg.sx = stage_x
+    stage_x = stage_x + leg.w
+  end
+
+  local phase, idx = 1, 1
+  local step
+  step = function()
+    local err = noctalia.state.get(KEY.last_error)
+    if type(err) == "string" and err ~= "" then
+      done()
+      return
+    end
+    if idx > #todo then
+      if phase == 1 then
+        phase, idx = 2, 1
+        step()
+      else
+        done()
+      end
+      return
+    end
+    local leg = todo[idx]
+    idx = idx + 1
+    local tx = phase == 1 and leg.sx or leg.x
+    run_apply_tail({ leg.id, "position", "set", tostring(tx), tostring(leg.y) }, note, step)
+  end
+  step()
+end
+
+-- A swap exchanges the logical positions of two outputs, as one
+-- staged move job (run_moves): setting either output directly onto
+-- the other's occupied spot would let niri choose the result.
+-- job.a / job.b are stable identities; the outputs JSON is keyed by
+-- connector, so resolve through the identity map first. The applies
+-- themselves carry the identities — the helper resolves them to
+-- current connectors.
 local function run_swap(job, done)
   local raw = noctalia.state.get(KEY.outputs_json)
   local outputs = nil
@@ -158,17 +262,10 @@ local function run_swap(job, done)
   end
   local ax, ay = a.logical.x, a.logical.y
   local bx, by = b.logical.x, b.logical.y
-  run_apply_tail(
-    { job.a, "position", "set", tostring(bx), tostring(by) },
-    "Moved " .. job.a,
-    function()
-      run_apply_tail(
-        { job.b, "position", "set", tostring(ax), tostring(ay) },
-        "Swapped " .. job.a .. " and " .. job.b,
-        done
-      )
-    end
-  )
+  run_moves({
+    { id = job.a, x = bx, y = by },
+    { id = job.b, x = ax, y = ay },
+  }, "Swapped " .. job.a .. " and " .. job.b, done)
 end
 
 local function run_job(job)
@@ -206,6 +303,8 @@ local function run_job(job)
     run_apply_tail(job.tail, job.note or "Applied", finish)
   elseif job.kind == "swap" then
     run_swap(job, finish)
+  elseif job.kind == "layout" then
+    run_moves(job.moves, job.note or "Arranged", finish)
   else
     finish()
   end
@@ -253,6 +352,26 @@ noctalia.state.watch(KEY.request, function()
     enqueue({ kind = "apply", tail = req.tail, note = req.note })
   elseif req.kind == "swap" and type(req.a) == "string" and type(req.b) == "string" then
     enqueue({ kind = "swap", a = req.a, b = req.b })
+  elseif req.kind == "layout" and type(req.moves) == "table" then
+    -- Validate the move list here so a malformed request never
+    -- reaches the queue.
+    local moves, valid = {}, true
+    for _, m in ipairs(req.moves) do
+      if type(m) == "table" and type(m.id) == "string"
+        and type(m.x) == "number" and type(m.y) == "number" then
+        table.insert(moves, { id = m.id, x = math.floor(m.x), y = math.floor(m.y) })
+      else
+        valid = false
+        break
+      end
+    end
+    if valid and #moves > 0 then
+      enqueue({
+        kind = "layout",
+        moves = moves,
+        note = type(req.note) == "string" and req.note or "Arranged",
+      })
+    end
   end
 end)
 

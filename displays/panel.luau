@@ -623,13 +623,22 @@ end
 -- The panel owns the model (each enabled output's logical rect),
 -- keyed by the output's stable identity, never its connector name;
 -- displays-helper's canvas mode only rasterizes the state file the
--- panel rewrites on every pointer move. On release the drop commits
--- through the ordinary apply path, so it lands live in niri and in
--- the config exactly like the exact-position fields do. Drags are
--- ignored while an apply is in flight: the model is built from the
--- service's last published outputs, and dragging against a stale
--- model while applies queue up behind it is how saved positions
--- used to ratchet away from the layout on screen.
+-- panel rewrites on every pointer move. On release the drop does NOT
+-- commit the dragged output's raw drop point: a lone `position set`
+-- into a spot another output occupies makes niri reposition outputs
+-- to resolve the overlap (the dragged display lands wherever niri
+-- puts it and its neighbours jump), and a drop point above the
+-- layout's top edge is a negative coordinate, which niri's argument
+-- parser rejects outright. Instead finalize_drop() turns the drop
+-- into a whole-layout move list — drop onto another display swaps
+-- the two, the row is compacted edge to edge, and the layout is
+-- normalised to the origin — and the service's "layout" job stages
+-- and places every moved output so niri's overlap resolution never
+-- gets a say. Drags are ignored while an apply is in flight: the
+-- model is built from the service's last published outputs, and
+-- dragging against a stale model while applies queue up behind it
+-- is how saved positions used to ratchet away from the layout on
+-- screen.
 -- ---------------------------------------------------------------------------
 
 local CANVAS_W, CANVAS_H = 520, 320
@@ -782,12 +791,19 @@ local function on_canvas_down(nx, ny)
     local cx = arrange.ox + (r.x - arrange.minx) * arrange.scale
     local cy = arrange.oy + (r.y - arrange.miny) * arrange.scale
     if px >= cx and px <= cx + r.w * arrange.scale and py >= cy and py <= cy + r.h * arrange.scale then
+      -- Snapshot every rect: the drop commits a whole layout, diffed
+      -- against where all displays stood when the drag began.
+      local snapshot = {}
+      for sid, sr in pairs(arrange.rects) do
+        snapshot[sid] = { x = sr.x, y = sr.y, w = sr.w, h = sr.h }
+      end
       drag = {
         id = id,
         grab_dx = px - cx,
         grab_dy = py - cy,
         start_x = r.x,
         start_y = r.y,
+        start_rects = snapshot,
         moved = false,
       }
       write_canvas_state()
@@ -810,6 +826,102 @@ local function on_canvas_move(nx, ny)
   write_canvas_state()
 end
 
+-- Turn a finished drag into the whole layout it commits, mutating
+-- the model rects to their targets. Three rules, in order:
+--
+-- 1. Reorder: if the dragged rect lands on another display (its
+--    centre inside the other rect, or the overlap covering at least
+--    half the dragged rect), the two swap places — the dragged
+--    display takes the other's drag-start position and vice versa.
+--    Dragging across a display reorders; it never asks niri to
+--    overlap the two and push one aside.
+-- 2. Compact: in left-to-right order, a display whose vertical span
+--    overlaps its left neighbour's by at least half the shorter
+--    span is pulled (or pushed) until the two touch exactly. A
+--    layout carries no gaps: a gap is desktop the pointer cannot
+--    cross into. Displays stacked in a separate row band (vertical
+--    overlap below the threshold) keep their x.
+-- 3. Normalise: the whole layout shifts so its leftmost x and
+--    topmost y are 0. Coordinates are never negative (niri's
+--    argument parser rejects a leading-dash value, so a drop above
+--    the old top edge used to fail outright), and the layout cannot
+--    ratchet away from the origin over successive drags.
+--
+-- Returns the moves versus the drag-start snapshot as
+-- { { id, x, y }, ... } in left-to-right target order.
+local function finalize_drop(done)
+  local rects = arrange.rects
+  local dragged = rects[done.id]
+  if dragged == nil or done.start_rects == nil then
+    return {}
+  end
+
+  local dcx = dragged.x + dragged.w / 2
+  local dcy = dragged.y + dragged.h / 2
+  for _, other in ipairs(arrange.order) do
+    if other ~= done.id then
+      local o = rects[other]
+      local overlap_x = math.min(dragged.x + dragged.w, o.x + o.w) - math.max(dragged.x, o.x)
+      local overlap_y = math.min(dragged.y + dragged.h, o.y + o.h) - math.max(dragged.y, o.y)
+      local centre_in = dcx >= o.x and dcx <= o.x + o.w and dcy >= o.y and dcy <= o.y + o.h
+      local mostly_on = overlap_x > 0 and overlap_y > 0
+        and (overlap_x * overlap_y) >= 0.5 * dragged.w * dragged.h
+      if centre_in or mostly_on then
+        dragged.x, dragged.y = o.x, o.y
+        o.x, o.y = done.start_x, done.start_y
+        break
+      end
+    end
+  end
+
+  local sorted = {}
+  for _, id in ipairs(arrange.order) do
+    table.insert(sorted, id)
+  end
+  table.sort(sorted, function(a, b)
+    local ra, rb = rects[a], rects[b]
+    if ra.x ~= rb.x then
+      return ra.x < rb.x
+    end
+    return ra.y < rb.y
+  end)
+  local prev = nil
+  for _, id in ipairs(sorted) do
+    local r = rects[id]
+    if prev ~= nil then
+      local overlap_y = math.min(r.y + r.h, prev.y + prev.h) - math.max(r.y, prev.y)
+      if overlap_y >= 0.5 * math.min(r.h, prev.h) and r.x ~= prev.x + prev.w then
+        r.x = prev.x + prev.w
+      end
+    end
+    prev = r
+  end
+
+  local minx, miny = math.huge, math.huge
+  for _, id in ipairs(arrange.order) do
+    local r = rects[id]
+    minx = math.min(minx, r.x)
+    miny = math.min(miny, r.y)
+  end
+  if minx ~= 0 or miny ~= 0 then
+    for _, id in ipairs(arrange.order) do
+      local r = rects[id]
+      r.x = r.x - minx
+      r.y = r.y - miny
+    end
+  end
+
+  local moves = {}
+  for _, id in ipairs(sorted) do
+    local r = rects[id]
+    local s = done.start_rects[id]
+    if s ~= nil and (r.x ~= s.x or r.y ~= s.y) then
+      table.insert(moves, { id = id, x = r.x, y = r.y })
+    end
+  end
+  return moves
+end
+
 local function on_canvas_up()
   if drag == nil then
     return
@@ -817,13 +929,13 @@ local function on_canvas_up()
   local done = drag
   drag = nil
   if arrange ~= nil and done.moved then
-    local r = arrange.rects[done.id]
-    if r ~= nil and (r.x ~= done.start_x or r.y ~= done.start_y) then
-      apply(
-        { done.id, "position", "set", tostring(r.x), tostring(r.y) },
-        (arrange.conn_of[done.id] or done.id) .. " moved to " .. r.x .. ", " .. r.y
-      )
-    end
+    local moves = finalize_drop(done)
+    if #moves > 0 then
+      issue("layout", {
+        moves = moves,
+        note = "Arranged " .. #moves .. " display" .. (#moves == 1 and "" or "s"),
+      })
+    }
   end
   write_canvas_state()
 end
@@ -890,7 +1002,7 @@ local function arrange_view(outs)
       ui.label({ text = "Arrange displays", fontWeight = "medium", fontSize = 14 }),
     }),
     ui.label({
-      text = "Drag a display to move it. Releasing applies the new position live and saves it to the config.",
+      text = "Drag a display to move it; drop it onto another display to swap them. On release the row is set edge to edge, applied live, and saved to the config.",
       fontSize = 12,
       color = "on_surface_variant",
       wrap = true,

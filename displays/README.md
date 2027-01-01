@@ -70,8 +70,14 @@ Two whole-setup tools sit above the output tabs:
   rectangle per enabled output, scaled to the real layout and
   labelled with its number, connector, and logical size. Drag a
   rectangle (edges snap to the other displays' edges) and release;
-  the drop applies through the same path as the exact-position
-  fields, live via niri IPC and persisted to the config by serial.
+  dropping it onto another display swaps the two. The drop commits
+  a whole layout, not one raw position: the row is compacted edge
+  to edge (no gaps), the layout is normalised to the origin so no
+  coordinate is ever negative, and the engine stages every moved
+  output past the layout's right edge before placing it, so niri's
+  overlap resolution never repositions a display on its own. Live
+  via niri IPC and persisted to the config by serial, like every
+  other apply.
   The canvas is a `ui.pixelStream` fed by a `displays-helper canvas`
   companion process, which renders the layout state the panel
   writes on every pointer move and exits on its own once the view
