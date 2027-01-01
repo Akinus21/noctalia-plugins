@@ -117,7 +117,7 @@ local function quick_lines()
     end
   end
   table.insert(lines, { key = "ln-sys1", specs = { "onWifi:on", "onWifi:off", "onNetworks", "onOsk", "onLock" } })
-  table.insert(lines, { key = "ln-sys2", specs = { "onResetInput", "onKeybinds", "onPergame", "onRecents", "onFirstRun" } })
+  table.insert(lines, { key = "ln-sys2", specs = { "onResetInput", "onKeybinds", "onPergame", "onHearth", "onFirstRun" } })
   table.insert(lines, { key = "ln-upd1", specs = { "onUpdateCheck", "onUpdateReboot" } })
   table.insert(lines, { key = "ln-upd2", specs = { "onRollback" } })
   return lines
@@ -480,7 +480,7 @@ local function system_row()
       btn("Reset input config", "onResetInput", "onResetInput"),
       btn("Keybinds", "onKeybinds", "onKeybinds"),
       btn("Per-game", "onPergame", "onPergame"),
-      btn("Games", "onRecents", "onRecents"),
+      btn("Games", "onHearth", "onHearth"),
       btn("First-run guide", "onFirstRun", "onFirstRun"),
     }),
   })
@@ -663,11 +663,12 @@ function onPergame()
   common.issue("open_pergame", {})
 end
 
-function onRecents()
-  -- Library home Option C: the Recents panel (recent games
-  -- with artwork). The service opens it and closes this
-  -- panel; holding Guide opens it directly too.
-  common.issue("open_recents", {})
+function onHearth()
+  -- Games opens Hearth, the console launcher (console
+  -- launcher proposal, Dec 31, 2026, §5). The service asks
+  -- the Tongs daemon to open it and closes this panel
+  -- behind it; the Recents panel keeps its Guide hold.
+  common.issue("open_hearth", {})
 end
 
 function onScale(v)
@@ -760,7 +761,7 @@ local click_handlers = {
   onNightTemp = onNightTemp,
   onFirstRun = onFirstRun,
   onPergame = onPergame,
-  onRecents = onRecents,
+  onHearth = onHearth,
   onWifi = onWifi,
   onNetworks = onNetworks,
   onOsk = onOsk,

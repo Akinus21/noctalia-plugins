@@ -965,14 +965,17 @@ local function run_next()
       "akinus/niello-handheld:pergame" }, done)
     noctalia.runAsync({ "noctalia", "msg", "panel-toggle",
       "akinus/niello-handheld:quick" }, function() end)
-  elseif kind == "open_recents" then
-    -- The Recents panel (library home Option C): same
-    -- open-and-close-quick shape as open_pergame. Tongs'
-    -- Guide hold opens the panel directly, without the
-    -- service; this path is the quick panel's Games button.
-    poll_library()
-    noctalia.runAsync({ "noctalia", "msg", "panel-toggle",
-      "akinus/niello-handheld:recents" }, done)
+  elseif kind == "open_hearth" then
+    -- Hearth, the console launcher (console launcher
+    -- proposal, Dec 31, 2026, §5): the quick panel's Games
+    -- button opens it through the daemon's OpenHearth
+    -- D-Bus verb — there is no tongs CLI verb for it — in
+    -- the same busctl shape as ToggleOsk, and quick closes
+    -- behind it, the open-and-close-quick shape of
+    -- open_pergame. The Recents panel keeps its Guide
+    -- hold and is untouched by this path.
+    noctalia.runAsync({ "busctl", "--user", "call", "org.niello.Tongs",
+      "/org/niello/Tongs", "org.niello.Tongs", "OpenHearth" }, done)
     noctalia.runAsync({ "noctalia", "msg", "panel-toggle",
       "akinus/niello-handheld:quick" }, function() end)
   elseif kind == "library_refresh" then
