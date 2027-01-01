@@ -81,8 +81,8 @@ tags = ["launcher", "privacy", "utility"]
 [[plugin]]
 id = "akinus/displays"
 name = "Displays"
-version = "0.4.0"
-updated_at = 1798836456
+version = "0.4.1"
+updated_at = 1798838579
 added_at = 1797642447
 author = "akinus"
 license = "MIT"

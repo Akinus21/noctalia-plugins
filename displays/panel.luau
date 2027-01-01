@@ -935,7 +935,7 @@ local function on_canvas_up()
         moves = moves,
         note = "Arranged " .. #moves .. " display" .. (#moves == 1 and "" or "s"),
       })
-    }
+    end
   end
   write_canvas_state()
 end
