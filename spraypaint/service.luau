@@ -490,12 +490,21 @@ do_run() {
           BASE=$(cat "$DATA/source.txt")
         fi
         if [ -z "$BASE" ] || [ ! -f "$BASE" ]; then
-          # Mechanical fallback: strip -spraypaint suffixes.
+          # Mechanical fallback: strip -spraypaint suffixes
+          # and search the places originals live (beside the
+          # recolor, then the picture folders) — the
+          # original is not necessarily beside the recolor.
           d=${CUR%/*}; b=${CUR##*/}; stem=${b%.*}; ext=${b##*.}
           while [ "${stem%-spraypaint}" != "$stem" ]; do
             stem=${stem%-spraypaint}
           done
-          BASE="$d/$stem.$ext"
+          BASE=""
+          for cand in "$d/$stem.$ext" "$HOME/Pictures/Wallpapers/$stem.$ext" "$HOME/Pictures/$stem.$ext"; do
+            if [ -f "$cand" ]; then
+              BASE=$cand
+              break
+            fi
+          done
         fi
         ;;
       *) BASE=$CUR ;;
@@ -713,20 +722,40 @@ case "$CUR" in
       # A recolor picked directly whose original is not the
       # recorded base: adopt ITS original, recovered
       # mechanically by stripping the -spraypaint suffixes.
+      # The original is NOT necessarily beside the recolor:
+      # the chooser lists the wallpaper directory, where our
+      # recolors are dropped, while originals commonly live
+      # in the user's picture folders. (Live failure,
+      # 2027-01-01: a chooser pick of a recolor whose
+      # original sits in ~/Pictures/Wallpapers silently
+      # never moved the base.) Search the places originals
+      # live, in order: beside the recolor, then
+      # ~/Pictures/Wallpapers, then ~/Pictures. First
+      # existing file wins.
       d=${CUR%/*}; b=${CUR##*/}; stem=${b%.*}; ext=${b##*.}
       while [ "${stem%-spraypaint}" != "$stem" ]; do
         stem=${stem%-spraypaint}
       done
-      if [ -f "$d/$stem.$ext" ]; then
-        BASE="$d/$stem.$ext"
+      BASE=""
+      for cand in "$d/$stem.$ext" "$HOME/Pictures/Wallpapers/$stem.$ext" "$HOME/Pictures/$stem.$ext"; do
+        if [ -f "$cand" ]; then
+          BASE=$cand
+          break
+        fi
+      done
+      if [ -n "$BASE" ]; then
+        if [ "$BASE" != "$d/$stem.$ext" ]; then
+          log "wallpaper-pick: recovered original for $CUR at $BASE"
+        fi
       else
-        # No original next to this recolor. Either it is an
-        # orphan recolor picked directly (its original is gone;
-        # adopting it would mean recoloring a recolor) or it is
-        # our own recolor of the recorded base dropped in a
-        # different directory than the base (the recorded base
-        # already IS the base). Both are leave-as-is: never yank
-        # a deliberate pick back to the recorded base's recolor.
+        # No original anywhere we know to look. Either it is
+        # an orphan recolor picked directly (its original is
+        # gone; adopting it would mean recoloring a recolor)
+        # or it is our own recolor of the recorded base
+        # dropped in a different directory than the base (the
+        # recorded base already IS the base). Both are
+        # leave-as-is: never yank a deliberate pick back to
+        # the recorded base's recolor.
         log "wallpaper-pick: $CUR is a recolor with no recoverable original; leaving it and the base unchanged"
         exit 0
       fi
