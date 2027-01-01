@@ -40,6 +40,34 @@ Entries:
   (press-to-capture, via Tongs). Bindings persist as a user
   InputPlumber profile shadowing the shipped one.
   Toggle it with: noctalia msg panel-toggle akinus/niello-handheld:keybinds
+- Panel `recents`: the library home for the 90% case ("resume
+  the game I was playing"): running titles first, then
+  installed Steam games and BoilR non-Steam shortcuts, most
+  recently played first, as artwork tiles with playtime.
+  Reached from the quick panel's Games button or by holding
+  Guide (Tongs' tap/hold split); all parsing lives in Tongs
+  (`tongs library list`), this panel only renders rows.
+  Toggle it with: noctalia msg panel-toggle akinus/niello-handheld:recents
+- Panel `network`: pad-navigable Wi-Fi and Bluetooth picker
+  (list networks/devices, connect/disconnect, attempt
+  pairing). Exists because Noctalia's control-centre network
+  and Bluetooth pages can be opened by pad shortcut but
+  their content never takes pad focus; all system work lives
+  in the engine service.
+  Toggle it with: noctalia msg panel-toggle akinus/niello-handheld:network
+- Panel `pergame`: per-game performance page: TDP (profile
+  or custom watts), launch preset, and the virtual gamepad
+  target, for the focused app merged with every app that
+  already has an override. Writes go through the engine
+  service to the Tongs CLI's override table; this panel
+  never edits tongs.toml itself.
+  Toggle it with: noctalia msg panel-toggle akinus/niello-handheld:pergame
+- Panel `profiles`: the per-app pad profile switcher
+  (switch now for the focused app, associate a profile with
+  an app, or create a new profile for an app as a copy of
+  the one it is using). A switcher only — full profile
+  editing lives in the Billet editor app.
+  Toggle it with: noctalia msg panel-toggle akinus/niello-handheld:profiles
 - Service `engine`: the only entry that runs the backend CLI
   (`tongs`); polls daemon state and executes panel requests
   serially.
