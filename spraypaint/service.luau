@@ -217,15 +217,23 @@ local function do_recolor(reason, override)
         end
         noctalia.log("spraypaint: recolored " .. source .. " -> " .. dropped)
         if noctalia.getConfig("auto_apply") == true and dropped ~= "" then
-          common.apply_wallpaper(dropped, function(ok)
-            if ok then
-              set_status("Recolored (" .. reason .. ") and applied: " .. dropped)
-              noctalia.log("spraypaint: applied " .. dropped)
-            else
-              set_error("auto-apply failed: noctalia msg wallpaper-set did not succeed")
-              set_status("Recolored (" .. reason .. "), but auto-apply failed: " .. dropped)
-              noctalia.log("spraypaint: auto-apply FAILED for " .. dropped)
-            end
+          -- Noctalia caches the wallpaper image by path, so
+          -- setting the path already showing does not reload
+          -- the new bytes (see the hook script's apply for the
+          -- live failure). Cycle through the source first: the
+          -- final set is a genuine path change and forces the
+          -- reload.
+          common.apply_wallpaper(source, function()
+            common.apply_wallpaper(dropped, function(ok)
+              if ok then
+                set_status("Recolored (" .. reason .. ") and applied: " .. dropped)
+                noctalia.log("spraypaint: applied " .. dropped)
+              else
+                set_error("auto-apply failed: noctalia msg wallpaper-set did not succeed")
+                set_status("Recolored (" .. reason .. "), but auto-apply failed: " .. dropped)
+                noctalia.log("spraypaint: auto-apply FAILED for " .. dropped)
+              end
+            end)
           end)
         else
           set_status("Recolored (" .. reason .. "): " .. dropped)
@@ -522,7 +530,18 @@ do_run() {
         mkdir -p "$DATA"
         printf '%s' "$BASE" >"$DATA/source.txt"
         if [ "$(plugin_setting auto_apply)" = "true" ]; then
-          if "$NOCTALIA" msg wallpaper-set "$OUT" >/dev/null 2>&1; then
+          # Noctalia caches the wallpaper image by path: setting
+          # the path already showing succeeds but does not reload
+          # the file, so after a theme change the screen keeps
+          # the previous theme's render even though $OUT's bytes
+          # are new (live failure, 2027-01-01: Purple Haze ->
+          # Gruvbox flips rewrote the file and logged "applied"
+          # while the display never changed). Cycle through the
+          # base and back: the final set is a genuine path
+          # change, which forces the reload. The
+          # wallpaper_changed echoes of both sets resolve the
+          # live state and converge to no-ops.
+          if "$NOCTALIA" msg wallpaper-set "$BASE" >/dev/null 2>&1 && "$NOCTALIA" msg wallpaper-set "$OUT" >/dev/null 2>&1; then
             log "wallpaper: recolored $BASE -> $OUT and applied"
           else
             log "wallpaper: recolored $BASE -> $OUT; APPLY FAILED"
