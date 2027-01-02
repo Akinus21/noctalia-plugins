@@ -423,6 +423,31 @@ mkdir -p "$STATE"
 
 log() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>"$LOG"; }
 
+# Noctalia caches a wallpaper's decoded image by path for the
+# whole session: once a path has been shown, setting it again
+# never reloads the file, however its bytes change. (Live
+# failure, 2027-01-01: theme flips rewrote the recolor in
+# place and logged "applied" while the screen kept the first
+# render loaded that session.) Applies therefore go through
+# a content-addressed copy under the live dir: the path is a
+# pure function of the recolor's bytes, so it is a path the
+# session has never loaded exactly when the bytes are new.
+LIVE_DIR="$HOME/.cache/akspraypaint/live"
+live_path_for() {
+  h=$(md5sum "$1" 2>/dev/null | cut -c1-12)
+  if [ -z "$h" ]; then
+    printf '%s' "$1"
+    return
+  fi
+  mkdir -p "$LIVE_DIR"
+  lb=${1##*/}; lstem=${lb%.*}; lext=${lb##*.}
+  lp="$LIVE_DIR/$lstem-$h.$lext"
+  if [ ! -f "$lp" ]; then
+    cp "$1" "$lp"
+  fi
+  printf '%s' "$lp"
+}
+
 # Detach into a transient user unit. A successful icon apply
 # restarts the shell, and a process still running as the
 # shell's child dies with it — mid-run. As its own unit this
@@ -491,6 +516,13 @@ do_run() {
     CUR=$("$NOCTALIA" msg wallpaper-get 2>/dev/null | head -1)
     BASE=""
     case "$CUR" in
+      "$HOME/.cache/akspraypaint/live/"*)
+        # Our own content-addressed apply path is showing:
+        # the base is the recorded one.
+        if [ -s "$DATA/source.txt" ]; then
+          BASE=$(cat "$DATA/source.txt")
+        fi
+        ;;
       *-spraypaint.*)
         # Our own recolor is showing: recolor its original,
         # never the recolor itself.
@@ -530,18 +562,19 @@ do_run() {
         mkdir -p "$DATA"
         printf '%s' "$BASE" >"$DATA/source.txt"
         if [ "$(plugin_setting auto_apply)" = "true" ]; then
-          # Noctalia caches the wallpaper image by path: setting
-          # the path already showing succeeds but does not reload
-          # the file, so after a theme change the screen keeps
-          # the previous theme's render even though $OUT's bytes
-          # are new (live failure, 2027-01-01: Purple Haze ->
-          # Gruvbox flips rewrote the file and logged "applied"
-          # while the display never changed). Cycle through the
-          # base and back: the final set is a genuine path
-          # change, which forces the reload. The
-          # wallpaper_changed echoes of both sets resolve the
-          # live state and converge to no-ops.
-          if "$NOCTALIA" msg wallpaper-set "$BASE" >/dev/null 2>&1 && "$NOCTALIA" msg wallpaper-set "$OUT" >/dev/null 2>&1; then
+          # Apply the content-addressed live copy, not $OUT
+          # itself. Noctalia caches the wallpaper image by
+          # path for the whole session (live failure,
+          # 2027-01-01: Purple Haze -> Gruvbox flips rewrote
+          # the file and logged "applied" while the display
+          # never changed), and returning to a previously
+          # shown path serves its cached image too, so the
+          # 1.5.2 cycle through the base did not help. The
+          # live path is new to the session exactly when the
+          # bytes are new; its wallpaper_changed echoes
+          # resolve it to the recorded base and no-op.
+          LIVE=$(live_path_for "$OUT")
+          if "$NOCTALIA" msg wallpaper-set "$LIVE" >/dev/null 2>&1; then
             log "wallpaper: recolored $BASE -> $OUT and applied"
           else
             log "wallpaper: recolored $BASE -> $OUT; APPLY FAILED"
@@ -646,6 +679,30 @@ mkdir -p "$STATE"
 
 log() { printf '%s %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$*" >>"$LOG"; }
 
+# Noctalia caches a wallpaper's decoded image by path for the
+# whole session: once a path has been shown, setting it again
+# never reloads the file, however its bytes change. Applies
+# therefore go through a content-addressed copy under the
+# live dir: the path is a pure function of the recolor's
+# bytes, so it is a path the session has never loaded exactly
+# when the bytes are new. (See the theme script's copy of
+# this note for the 2027-01-01 live failure.)
+LIVE_DIR="$HOME/.cache/akspraypaint/live"
+live_path_for() {
+  h=$(md5sum "$1" 2>/dev/null | cut -c1-12)
+  if [ -z "$h" ]; then
+    printf '%s' "$1"
+    return
+  fi
+  mkdir -p "$LIVE_DIR"
+  lb=${1##*/}; lstem=${lb%.*}; lext=${lb##*.}
+  lp="$LIVE_DIR/$lstem-$h.$lext"
+  if [ ! -f "$lp" ]; then
+    cp "$1" "$lp"
+  fi
+  printf '%s' "$lp"
+}
+
 # Detach into a transient user unit, like the theme script: a
 # hook child dies with the shell if the shell restarts mid-run
 # for any reason, and a recolor takes seconds.
@@ -716,6 +773,16 @@ if [ -z "$CUR" ] || [ ! -f "$CUR" ]; then
   log "wallpaper-pick: no current wallpaper resolved"
   exit 0
 fi
+
+case "$CUR" in
+  "$HOME/.cache/akspraypaint/live/"*)
+    # The theme script's content-addressed apply path: the
+    # recorded base's recolor, applied by the theme script
+    # itself. Nothing to adopt, nothing to re-set.
+    log "wallpaper-pick: $CUR is the live apply path; its recolor is already showing, not re-setting"
+    exit 0
+    ;;
+esac
 
 # Resolve the base: the original the current wallpaper was made
 # from, or the current wallpaper itself when it is an original.
@@ -801,13 +868,19 @@ if [ -z "$OUT" ] || [ ! -f "$OUT" ]; then
 fi
 mkdir -p "$DATA"
 printf '%s' "$BASE" >"$DATA/source.txt"
-if [ "$OUT" = "$CUR" ]; then
+LIVE=$(live_path_for "$OUT")
+if [ "$OUT" = "$CUR" ] || [ "$LIVE" = "$CUR" ]; then
   # The loop-breaker: the recolor of the (possibly newly
-  # adopted) base is already the showing wallpaper. Setting it
-  # again would fire this hook again for nothing.
+  # adopted) base is already the showing wallpaper — either
+  # the canonical file or the live copy of the same bytes.
+  # Setting it again would fire this hook again for nothing.
   log "wallpaper-pick: base is $BASE; its recolor is already showing, not re-setting"
 elif [ "$(plugin_setting auto_apply)" = "true" ]; then
-  if "$NOCTALIA" msg wallpaper-set "$OUT" >/dev/null 2>&1; then
+  # Apply the content-addressed live copy, not $OUT itself:
+  # Noctalia's session image cache is keyed by path, so
+  # setting $OUT's path would show the bytes it first loaded
+  # this session, not the render just written.
+  if "$NOCTALIA" msg wallpaper-set "$LIVE" >/dev/null 2>&1; then
     log "wallpaper-pick: adopted $BASE -> $OUT and applied"
   else
     log "wallpaper-pick: adopted $BASE -> $OUT; APPLY FAILED"
