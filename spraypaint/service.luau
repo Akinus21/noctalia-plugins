@@ -441,7 +441,14 @@ live_path_for() {
   fi
   mkdir -p "$LIVE_DIR"
   lb=${1##*/}; lstem=${lb%.*}; lext=${lb##*.}
-  lp="$LIVE_DIR/$lstem-$h.$lext"
+  # The name must still end in -spraypaint before the
+  # extension: every own-output check in this plugin (the
+  # daemon's is_own_output, both scripts' recolor guards)
+  # recognises recolors by that suffix, and a name ending in
+  # the hash was treated as an original and recolored (live
+  # failure, 2027-01-01, on shell restart).
+  lstem=${lstem%-spraypaint}
+  lp="$LIVE_DIR/$lstem-$h-spraypaint.$lext"
   if [ ! -f "$lp" ]; then
     cp "$1" "$lp"
   fi
@@ -696,7 +703,14 @@ live_path_for() {
   fi
   mkdir -p "$LIVE_DIR"
   lb=${1##*/}; lstem=${lb%.*}; lext=${lb##*.}
-  lp="$LIVE_DIR/$lstem-$h.$lext"
+  # The name must still end in -spraypaint before the
+  # extension: every own-output check in this plugin (the
+  # daemon's is_own_output, both scripts' recolor guards)
+  # recognises recolors by that suffix, and a name ending in
+  # the hash was treated as an original and recolored (live
+  # failure, 2027-01-01, on shell restart).
+  lstem=${lstem%-spraypaint}
+  lp="$LIVE_DIR/$lstem-$h-spraypaint.$lext"
   if [ ! -f "$lp" ]; then
     cp "$1" "$lp"
   fi
